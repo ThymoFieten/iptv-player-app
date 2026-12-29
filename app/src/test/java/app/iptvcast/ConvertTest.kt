@@ -90,8 +90,10 @@ class ConvertTest {
         }
     }
 
-    private fun subtitled(languages: Languages = Languages(), withSubtitles: Boolean = true): StreamConverter {
-        val file = File(folder.newFolder(), "video.mkv").apply { writeBytes(this@ConvertTest.javaClass.getResource("/subtitled.mkv")!!.readBytes()) }
+    private fun subtitled(languages: Languages = Languages(), withSubtitles: Boolean = true) = converterFor("subtitled.mkv", languages, withSubtitles)
+
+    private fun converterFor(clip: String, languages: Languages = Languages(), withSubtitles: Boolean = true): StreamConverter {
+        val file = File(folder.newFolder(), "video.mkv").apply { writeBytes(this@ConvertTest.javaClass.getResource("/$clip")!!.readBytes()) }
         return StreamConverter(Uri.fromFile(file), DefaultDataSource.Factory(InstrumentationRegistry.getInstrumentation().targetContext), folder.newFolder(), languages, withSubtitles)
     }
 
@@ -117,6 +119,15 @@ class ConvertTest {
             names.forEach { name -> File(out, name).writeBytes(URL(address, name).readBytes()) }
         }
         for (wrong in listOf("text2.m3u8", "text0_99.vtt", "text0.vtt", "text9_0.vtt")) assertEquals(wrong, 404, (URL(address, wrong).openConnection() as HttpURLConnection).responseCode)
+    }
+
+    @Test
+    fun doesNotDenySubtitlesThatAreInThePicture() = converterFor("stereo.mkv").use {
+        it.start(InetAddress.getLoopbackAddress())
+        val none = noSubtitlesForTv(it.offer)
+        assertTrue(none, "they are part of the picture" in none)
+        val pictures = noSubtitlesForTv(it.offer.copy(pictures = 1))
+        assertTrue(pictures, "They do work on your phone." in pictures)
     }
 
     private fun mp4(clip: String, way: Way) = File(folder.newFolder(), "video.mkv").apply { writeBytes(this@ConvertTest.javaClass.getResource("/$clip")!!.readBytes()) }.let {

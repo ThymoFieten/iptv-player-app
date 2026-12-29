@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.iptvcast.convert.Offer
 
 private val ink = Ink.onAmber
 
@@ -111,6 +112,9 @@ private fun LanguageButton(model: AppModel) = Column(verticalArrangement = Arran
     if (open) TvLanguageDialog(model) { open = false }
 }
 
+/** Why there are no subtitles to choose, in words for someone who may be looking at some. */
+fun noSubtitlesForTv(offer: Offer) = if (offer.pictures > 0) "The subtitles in this video are pictures, which the TV cannot show. They do work on your phone." else NO_SUBTITLES
+
 @Composable
 private fun TvLanguageDialog(model: AppModel, onClose: () -> Unit) {
     val offer = model.tvOffer
@@ -127,7 +131,7 @@ private fun TvLanguageDialog(model: AppModel, onClose: () -> Unit) {
                 }
                 Text("Subtitles", style = Type.strong)
                 if (offer.subtitles.isEmpty()) {
-                    Text(if (offer.pictures > 0) "The subtitles in this video are pictures, which the TV cannot show. They do work on your phone." else "None in this video.", color = Ink.muted, style = Type.small)
+                    Text(noSubtitlesForTv(offer), color = Ink.muted, style = Type.small)
                 } else {
                     Option("Off", offer.subtitle < 0) { model.chooseSubtitles(-1) }
                     offer.subtitles.forEachIndexed { i, choice -> Option(choice.name, offer.subtitle == i) { model.chooseSubtitles(i) } }

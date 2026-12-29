@@ -247,6 +247,9 @@ private fun TvPill(model: AppModel, video: Video, siblings: List<Entry>) {
     }
 }
 
+/** Many videos have subtitles drawn into the picture. The app cannot see those, so it must not claim that there are none. */
+const val NO_SUBTITLES = "No separate subtitles in this video. If you do see some, they are part of the picture and can't be turned off."
+
 /** Chooses between the languages and subtitles that the video itself contains. */
 @OptIn(UnstableApi::class)
 @Composable
@@ -273,7 +276,7 @@ private fun TrackDialog(player: Player, onClose: () -> Unit) {
                 for ((type, title) in listOf(C.TRACK_TYPE_AUDIO to "Sound", C.TRACK_TYPE_TEXT to "Subtitles")) {
                     val options = groups.filter { it.type == type }.flatMap { group -> (0 until group.length).filter(group::isTrackSupported).map { group to it } }
                     Text(title, Modifier.padding(top = 8.dp), style = Type.strong)
-                    if (options.isEmpty()) Text("None in this video.", color = Ink.muted, style = Type.small)
+                    if (options.isEmpty()) Text(if (type == C.TRACK_TYPE_TEXT) NO_SUBTITLES else "None in this video.", color = Ink.muted, style = Type.small)
                     val off = type == C.TRACK_TYPE_TEXT && (C.TRACK_TYPE_TEXT in parameters.disabledTrackTypes || options.none { (group, track) -> chosen(parameters, group, track) })
                     if (type == C.TRACK_TYPE_TEXT && options.isNotEmpty()) Option("Off", off) { choose { setTrackTypeDisabled(type, true) } }
                     options.forEachIndexed { index, (group, track) ->
