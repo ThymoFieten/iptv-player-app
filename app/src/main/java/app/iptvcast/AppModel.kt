@@ -194,7 +194,14 @@ fun List<Entry>.indexOfKey(entry: Entry) = indexOfFirst { it.key == entry.key }
 @OptIn(UnstableApi::class)
 class AppModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("login", Context.MODE_PRIVATE)
+    private val store = ListStore(File(app.noBackupFilesDir, "lists"))
+    /** One at a time, in the order in which they were asked. */
+    private val storing = Dispatchers.IO.limitedParallelism(1)
     private var api: Xtream? = null
+    /** The login that [api] uses. */
+    private var apiLogin: Login? = null
+    private var accountCheck: Job? = null
+    private var startedWithLists = false
     private var tvJob: Job? = null
     private var phoneRetry: Job? = null
     private var pausedVideo: Video? = null
@@ -483,6 +490,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
     private var lookups = 0
 
+    private val bornAt = SystemClock.elapsedRealtime()
+    /** For the report: how long it took from opening the app until each list was there, and what the last search took. */
+    private val readyAfter = sortedMapOf<Section, Long>()
+    private var searchMs = -1L
+    private fun speed() = "lists after " + readyAfter.entries.joinToString { (section, ms) -> "${section.title.lowercase()} $ms ms" }.ifEmpty { "nothing" } +
+        (if (startedWithLists) ", kept on the phone" else ", from the provider") + if (searchMs >= 0) "; last search $searchMs ms" else ""
+
     /** When a list was last fetched, and what the automatic checks found since the login. */
     private class Freshness(val at: Long, val checks: Int = 0, val added: Int = 0, val seconds: Long = 0, val problem: String? = null)
 
@@ -627,7 +641,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         // What a converter left behind when Android ended the app halfway.
         val leftovers = app.cacheDir.listFiles { file -> file.name.startsWith("convert-") }.orEmpty()
         viewModelScope.launch(Dispatchers.IO) { leftovers.forEach { it.deleteRecursively() } }
-        if (savedLogin.password.isNotEmpty()) login(savedLogin)
+        if (savedLogin.password.isNotEmpty() && !start(savedLogin)) login(savedLogin)
     }
 
     /** The TV shows something else, got further, or stopped. [finished] is true when a video played to its end. */
@@ -824,15 +838,65 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         prefs.edit { putBoolean("autoplay", on) }
     }
 
+    /**
+     * Opens the app with the lists of the last time, without waiting for the provider. [keepFresh] replaces them when they are old.
+     * Returns false if there are none.
+     */
+    private fun start(login: Login): Boolean {
+        if (!store.has(Section.LIVE)) return false
+        val client = Xtream(login)
+        api = client
+        apiLogin = login
+        keepFactsOf(Xtream.normalizeServer(login.server))
+        stack[0] = Screen.Home
+        startedWithLists = true
+        for (section in Section.entries) work(section) {
+            val list = withContext(Dispatchers.IO) { store.read(section, login)?.prepare() }
+            if (client !== api) return@work
+            if (list == null) fetch(section) else show(section, list, Freshness(SystemClock.elapsedRealtime() - store.age(section).coerceAtLeast(0)))
+        }
+        checkAccount()
+        loadTvEpisodes()
+        return true
+    }
+
+    /** Whether the provider still accepts the login, for an app that opened without asking. */
+    private fun checkAccount() {
+        val client = api ?: return
+        if (account != null || accountCheck?.isActive == true) return
+        accountCheck = viewModelScope.launch {
+            try {
+                val found = withContext(Dispatchers.IO) { client.account() }
+                if (client !== api) return@launch
+                account = found
+                shareStream()
+            } catch (e: LoginRefused) {
+                if (client !== api) return@launch
+                // The form shows the login, to correct it. What is on this phone still works without it.
+                if (screen == Screen.Home) {
+                    api = null
+                    clearLists()
+                    stack[0] = Screen.LoginForm
+                }
+                error = e.message
+            } catch (e: XtreamException) {
+                if (client === api) error = e.message
+            }
+        }
+    }
+
     fun login(login: Login) = work("login") {
         val client = Xtream(login)
         val newAccount = withContext(Dispatchers.IO) { client.account() }
         val live = withContext(Dispatchers.IO) { client.catalog(Section.LIVE).prepare() }
+        accountCheck?.cancel()
         api = client
+        apiLogin = login
         account = newAccount
         clearLists()
         keepFactsOf(Xtream.normalizeServer(login.server))
-        catalogs[Section.LIVE] = live
+        keep(Section.LIVE, live)
+        show(Section.LIVE, live, Freshness(SystemClock.elapsedRealtime()))
         tab = Tab.HOME
         prefs.edit {
             putString("server", login.server)
@@ -851,6 +915,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         stopTv()
         prefs.edit { remove("password") }
         api = null
+        account = null
+        viewModelScope.launch(storing) { store.clear() }
         clearLists()
         stack.clear()
         stack.add(Screen.LoginForm)
@@ -873,19 +939,35 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         tab = target
         error = null
         waitingForTv = null
+        if (target == Tab.SEARCH) prepareSearch()
         Section.entries.filter { it !in catalogs && (it == target.section || target == Tab.SEARCH) }.forEach(::load)
     }
 
     fun isLoading(section: Section) = section in working
 
     /** Fetches a list, also when it is there already. */
-    fun load(section: Section) = work(section) {
-        val client = api ?: return@work
+    fun load(section: Section) = work(section) { fetch(section) }
+
+    private suspend fun fetch(section: Section) {
+        val client = api ?: return
         // One at a time: these lists can be very large, and a reload holds the old one as well.
         listSlot.withPermit {
             val previous = catalogs[section]
             val list = withContext(Dispatchers.IO) { client.catalog(section, previous).prepare() }
-            if (client === api) show(section, list, Freshness(SystemClock.elapsedRealtime()))
+            if (client !== api) return@withPermit
+            keep(section, list)
+            show(section, list, Freshness(SystemClock.elapsedRealtime()))
+        }
+    }
+
+    /** For the next start of the app. */
+    private fun keep(section: Section, list: Catalog) {
+        val client = api
+        val login = apiLogin ?: return
+        val same = catalogs[section] === list
+        viewModelScope.launch(storing) {
+            if (client !== api) return@launch
+            if (same && store.has(section)) store.touch(section) else store.write(section, login, list)
         }
     }
 
@@ -893,6 +975,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         freshness[section] = fresh
         if (catalogs[section] === list) return
         catalogs[section] = list
+        if (section !in readyAfter) readyAfter[section] = SystemClock.elapsedRealtime() - bornAt
+        if (tab == Tab.SEARCH) prepareSearch()
         if (query.isNotBlank()) search(query)
     }
 
@@ -905,8 +989,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         visible && phoneVideo == null && tvStarting == null && downloads.items.none { it.state == Download.State.LOADING }
     }.distinctUntilChanged().collectLatest { free ->
         while (free) {
+            // The lists of the last time come first, because the app is waiting for those.
+            if (Section.entries.any(::isLoading)) {
+                delay(2_000)
+                continue
+            }
             // With a converter, this phone is passing on what the TV plays.
-            if (converter == null && !measuring) for (section in listOf(Section.MOVIES, Section.SERIES)) refresh(section)
+            if (converter == null && !measuring) for (section in Section.entries) refresh(section)
             delay(60_000)
         }
     }
@@ -931,6 +1020,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             // A provider in trouble can send an empty or half list.
             if (list.entries.size < previous.entries.size / 2) return@withPermit failed("The provider sent only ${list.entries.size} titles.")
             val now = SystemClock.elapsedRealtime()
+            keep(section, list)
             show(section, list, Freshness(now, last.checks + 1, last.added + added, (now - start) / 1000))
         } catch (e: XtreamException) {
             failed(e.message)
@@ -938,6 +1028,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun reload() = Section.entries.forEach(::load)
+
+    private fun prepareSearch() {
+        val lists = catalogs.values.toList()
+        viewModelScope.launch(Dispatchers.Default) { lists.forEach { it.names } }
+    }
 
     fun search(text: String) {
         query = text
@@ -947,14 +1042,15 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             found = null
             return
         }
-        val lists = Section.entries.map { catalogs[it]?.entries.orEmpty() }
+        val lists = Section.entries.map { catalogs[it] }
         val channels = catalogs[Section.LIVE]?.byKey.orEmpty()
         val programmes = guides.toMap()
         searching = viewModelScope.launch {
-            delay(150) // Waits for the next letter.
+            delay(SEARCH_PAUSE_MS) // Waits for the next letter.
+            val from = SystemClock.elapsedRealtime()
             found = withContext(Dispatchers.Default) {
                 fun matches(name: String) = words.all { name.contains(it, ignoreCase = true) }
-                fun named(entries: List<Entry>) = entries.asSequence().onEach { ensureActive() }.filter { matches(it.name) }.take(MAX_FOUND).toList()
+                fun named(list: Catalog?) = list?.names?.find(words, MAX_FOUND) { ensureActive() }.orEmpty()
                 val now = System.currentTimeMillis() / 1000
                 Found(
                     programmes.flatMap { (id, list) ->
@@ -964,6 +1060,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                     named(lists[0]), named(lists[1]), named(lists[2]),
                 )
             }
+            searchMs = SystemClock.elapsedRealtime() - from
         }
     }
 
@@ -1240,7 +1337,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun onVisible() {
         visible = true
-        if (api == null && savedLogin.password.isNotEmpty()) login(savedLogin) // It may have started without internet.
+        // It may have started without internet.
+        if (api != null) checkAccount() else if (savedLogin.password.isNotEmpty()) login(savedLogin)
         downloads.schedule()
         pausedVideo?.let { if (castDevice == null) playOnPhone(it) }
         pausedVideo = null
@@ -1480,6 +1578,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         appendLine("${getApplication<Application>().getString(R.string.app_name)} ${BuildConfig.VERSION_NAME}")
         appendLine("Phone: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
         appendLine("Chromecast: ${lastCastDevice?.let { "${it.name} (${it.model})" } ?: "not connected yet"}")
+        appendLine("Speed: ${speed()}")
         appendLine("Player outside the app: ${TvService.status(getApplication())}")
         account?.let {
             appendLine("Provider: formats ${it.formats.joinToString().ifEmpty { "unknown" }}, max streams ${it.maxConnections}, status ${it.status}")
@@ -1513,6 +1612,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val text = buildString {
             appendLine("App ${BuildConfig.VERSION_NAME}, ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
             appendLine("Chromecast: ${lastCastDevice?.model ?: "not connected yet"}")
+            appendLine("Speed: ${speed()}")
             problem?.let { appendLine("Error on screen: $it") }
             lastResult?.let { (kind, result) ->
                 appendLine("Last played: ${kind.name.lowercase()}, ${result.codecs ?: "unknown format"}")
@@ -1567,6 +1667,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         const val LIST_RETRY_MS = 5 * 60_000L
         const val MAX_HISTORY = 100
         const val MAX_FOUND = 40
+        const val SEARCH_PAUSE_MS = 60L
         const val LOOKUP_PAUSE_MS = 700L
         /** Per start of the app. */
         const val MAX_LOOKUPS = 150

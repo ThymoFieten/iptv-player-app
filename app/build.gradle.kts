@@ -34,7 +34,9 @@ android {
             keyPassword = "android"
         }
     }
-    buildTypes.getByName("release") { signingConfig = signingConfigs.getByName("debug") }
+    // What the phones get. Android runs a debug build many times slower, because it can be stopped and inspected at any moment.
+    // The code is not shrunk, so that crash reports stay readable and Google Cast finds its classes.
+    buildTypes { release { signingConfig = signingConfigs.getByName("debug") } }
     buildFeatures {
         compose = true
         buildConfig = true

@@ -72,7 +72,8 @@ enum class Section(val title: String, val categoriesAction: String, val entriesA
     SERIES("Series", "get_series_categories", "get_series"),
 }
 
-data class Catalog(val categories: List<Category>, val entries: List<Entry>, val traits: Traits = Traits.NONE) {
+/** Not a data class: comparing two lists title by title takes long, and the main thread does it for everything on screen. */
+class Catalog(val categories: List<Category>, val entries: List<Entry>, val traits: Traits = Traits.NONE) {
     val byKey: Map<String, Entry> by lazy { entries.associateBy { it.key } }
     val byCategory: Map<String, List<Entry>> by lazy { entries.groupBy { it.categoryId } }
 
@@ -84,6 +85,9 @@ data class Catalog(val categories: List<Category>, val entries: List<Entry>, val
         entries.filter { it.added > 0 && it.categoryId !in adult }.sortedByDescending { it.added }.take(60)
     }
 
+    /** For [search]. Made when someone starts to search. */
+    val names by lazy { Names(entries) }
+
     /** Does the slow work up front. Call it off the main thread. */
     fun prepare() = apply { byKey; byCategory; newest }
 
@@ -92,8 +96,84 @@ data class Catalog(val categories: List<Category>, val entries: List<Entry>, val
     }
 }
 
+/**
+ * All names of a list after each other in one piece of memory. Looking through that is many times faster than through
+ * hundreds of thousands of separate texts, and search does it for every letter.
+ */
+class Names(private val entries: List<Entry>) {
+    private val starts = IntArray(entries.size + 1)
+    private val letters: CharArray
+
+    init {
+        for (index in entries.indices) starts[index + 1] = starts[index] + entries[index].name.length + 1
+        letters = CharArray(starts[entries.size])
+        for (index in entries.indices) {
+            val name = entries[index].name
+            val start = starts[index]
+            for (at in name.indices) letters[start + at] = fold(name[at])
+            letters[start + name.length] = END
+        }
+    }
+
+    /** The first [most] entries with all [words] in their name, in any order. [check] can throw to stop halfway. */
+    fun find(words: List<String>, most: Int, check: () -> Unit = {}): List<Entry> {
+        val wanted = words.map { word -> CharArray(word.length) { fold(word[it]) } }
+        // The longest word is in the fewest names.
+        val first = wanted.maxByOrNull { it.size }?.takeIf { it.isNotEmpty() } ?: return emptyList()
+        val others = wanted.filter { it !== first }
+        val found = ArrayList<Entry>()
+        var index = 0
+        var from = 0
+        var checked = 0
+        while (found.size < most) {
+            val until = minOf(letters.size, checked + STEP)
+            val at = indexOf(first, from, until)
+            if (at < 0) {
+                if (until == letters.size) break
+                check()
+                // A word can lie across the border.
+                from = maxOf(from, until - first.size + 1)
+                checked = until
+                continue
+            }
+            index = entryAt(at, index)
+            if (others.all { indexOf(it, starts[index], starts[index + 1]) >= 0 }) found += entries[index]
+            from = starts[index + 1]
+        }
+        return found
+    }
+
+    private fun entryAt(place: Int, from: Int): Int {
+        val found = starts.binarySearch(place, from, starts.size)
+        return if (found >= 0) found else -found - 2
+    }
+
+    private fun indexOf(word: CharArray, from: Int, until: Int): Int {
+        val letters = letters
+        val start = word[0]
+        for (at in from..until - word.size) {
+            if (letters[at] != start) continue
+            var same = 1
+            while (same < word.size && letters[at + same] == word[same]) same++
+            if (same == word.size) return at
+        }
+        return -1
+    }
+
+    private companion object {
+        const val END = '\n'
+        const val STEP = 1 shl 18
+
+        /** The same for a capital and a small letter, as in String.contains with ignoreCase. */
+        fun fold(letter: Char): Char = if (letter < '\u0080') (if (letter in 'A'..'Z') letter + 32 else letter) else letter.uppercaseChar().lowercaseChar()
+    }
+}
+
 /** The message is shown to the user, so it must never contain a URL: those carry the password. */
-class XtreamException(message: String) : IOException(message)
+open class XtreamException(message: String) : IOException(message)
+
+/** The provider does not know this login, or does not accept it any more. */
+class LoginRefused(message: String) : XtreamException(message)
 
 /** Blocking client for the Xtream player API. */
 class Xtream(login: Login) {
@@ -104,7 +184,7 @@ class Xtream(login: Login) {
     fun account(): Account {
         val info = call(null) { JSONObject(it.readText()) }.optJSONObject("user_info")
             ?: throw notXtream()
-        if (info.optString("auth") != "1") throw XtreamException("Username or password is not accepted.")
+        if (info.optString("auth") != "1") throw LoginRefused("Username or password is not accepted.")
         val status = info.optString("status", "unknown")
         val formats = info.optJSONArray("allowed_output_formats")
         return Account(
@@ -246,9 +326,9 @@ class Xtream(login: Login) {
                     val code = connection.responseCode
                     when {
                         code in 300..399 -> url = URL(url, connection.getHeaderField("Location") ?: throw XtreamException("The server sent a broken redirect."))
-                        code == 401 || code == 403 -> throw XtreamException("The server refused this login (HTTP $code).")
+                        code == 401 || code == 403 -> throw LoginRefused("The server refused this login (HTTP $code).")
                         // Some panels answer a login they do not recognise with these non-standard codes.
-                        code == 511 || code == 513 -> throw XtreamException(
+                        code == 511 || code == 513 -> throw LoginRefused(
                             "The server does not accept this username or password (HTTP $code). Use Show to check every character, including capitals.",
                         )
                         code != 200 -> throw XtreamException("The server answered with error HTTP $code.")

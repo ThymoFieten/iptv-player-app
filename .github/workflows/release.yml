@@ -25,6 +25,7 @@ jobs:
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (needs.checks.result == 'success' || inputs.again) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    environment: release # Holds the signing key, and only opens for main.
     permissions:
       contents: write
       pull-requests: read

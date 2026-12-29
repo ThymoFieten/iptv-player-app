@@ -139,7 +139,7 @@ class RecommenderTest {
     }
 
     private fun small(vararg titles: Triple<String, String, String>, categories: List<Category> =
-    listOf(Category("1", "NL | Films"), Category("2", "EN | Movies"), Category("3", "XXX Adults")),): Catalog {
+        listOf(Category("1", "NL | Films"), Category("2", "EN | Movies"), Category("3", "XXX Adults")),): Catalog {
         val traits = Traits.Builder()
         val entries = titles.mapIndexed { index, (name, category, genre) ->
             traits.add(name, genre, null, null, "7")
