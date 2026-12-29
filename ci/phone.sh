@@ -52,14 +52,14 @@ start)
     timeout 300 "$ADB" shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
     "$ADB" root >/dev/null; sleep 3; "$ADB" wait-for-device
     ;;
-self-update)
+self-update | live)
     fresh "$2"
     folder=$(mktemp -d)
     cp "$3" "$folder/new.apk"
     printf '{"code": %s, "name": "test", "apk": "new.apk", "sha256": "%s"}' "$("$APKANALYZER" manifest version-code "$3")" "$(sha256sum "$3" | cut -d' ' -f1)" >"$folder/latest.json"
-    python3 -m http.server 8123 --directory "$folder" &
+    [ "$1" = live ] || python3 -m http.server 8123 --directory "$folder" &
     server=$!
-    trap 'kill $server' EXIT
+    trap 'kill $server || true' EXIT
     shell appops set "$PACKAGE" REQUEST_INSTALL_PACKAGES allow
     shell input keyevent KEYCODE_HOME
     sleep 5
