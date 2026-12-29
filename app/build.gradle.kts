@@ -15,8 +15,8 @@ android {
         resValue("string", "app_name", if (applicationId == "app.iptvcast") "IPTV Cast (old)" else "IPTV Player")
         minSdk = 26
         targetSdk = 36
-        versionCode = 22
-        versionName = "0.22"
+        versionCode = 23
+        versionName = "0.23"
         // Where the app looks for newer versions. Tests can point it at another address.
         val updates = providers.gradleProperty("updateSource").getOrElse("https://raw.githubusercontent.com/ThymoFieten/iptv-player/main/latest.json")
         buildConfigField("String", "UPDATE_SOURCE", "\"$updates\"")
@@ -29,6 +29,9 @@ android {
         keyAlias = "androiddebugkey"
         keyPassword = "android"
     }
+    // What the phones get. Android runs a debug build many times slower, because it can be stopped and inspected at any moment.
+    // The code is not shrunk, so that crash reports stay readable and Google Cast finds its classes.
+    buildTypes { release { signingConfig = signingConfigs.getByName("debug") } }
     buildFeatures {
         compose = true
         buildConfig = true

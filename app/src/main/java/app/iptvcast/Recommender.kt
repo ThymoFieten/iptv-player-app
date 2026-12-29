@@ -1,5 +1,6 @@
 package app.iptvcast
 
+import java.io.DataOutputStream
 import java.text.Normalizer
 import java.util.IdentityHashMap
 import java.util.PriorityQueue
@@ -60,6 +61,15 @@ class Traits private constructor(private val starts: IntArray, private val ids: 
         fun share(has: (Int) -> Boolean) = "${(0 until size).count(has) * 100L / size}%"
         fun kind(kind: Int) = share { has(it, kind) }
         return "genre ${kind(GENRE)}, cast ${kind(CAST)}, director ${kind(DIRECTOR)}, rating ${share { ratings[it] > 0 }}, year ${share { years[it] > 0 }}"
+    }
+
+    internal fun write(out: DataOutputStream) {
+        out.writeInt(size)
+        out.writeInt(ids.size)
+        starts.forEach(out::writeInt)
+        ids.forEach(out::writeInt)
+        out.write(ratings)
+        years.forEach { out.writeInt(it.toInt()) }
     }
 
     class Builder {
@@ -147,6 +157,12 @@ class Traits private constructor(private val starts: IntArray, private val ids: 
         const val WORD = 3
         const val KIND_BITS = 7
         val NONE = Builder().build()
+
+        internal fun read(from: ListReader): Traits {
+            val size = from.int()
+            val used = from.int()
+            return Traits(IntArray(size + 1) { from.int() }, IntArray(used) { from.int() }, ByteArray(size) { from.byte() }, ShortArray(size) { from.int().toShort() })
+        }
 
         private val GENRES = charArrayOf(',', '/', '&', '|', ';')
         private val PEOPLE = charArrayOf(',', '|', ';', '/')

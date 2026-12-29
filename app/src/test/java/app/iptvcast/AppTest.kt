@@ -3,6 +3,7 @@ package app.iptvcast
 import org.robolectric.Robolectric
 import androidx.test.platform.app.InstrumentationRegistry
 import android.media.session.PlaybackState
+import android.app.Application
 import android.os.Looper
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -48,6 +49,7 @@ class AppTest {
     @Volatile private var movieCount = 10
     @Volatile private var episodeCount = 2
     @Volatile private var movieChecks = 0
+    @Volatile private var refuse = false
     private val address get() = "http://127.0.0.1:${server.address.port}"
 
     @Before
@@ -116,6 +118,7 @@ class AppTest {
             val query = exchange.requestURI.rawQuery
             if ("get_vod_streams" in query) movieChecks++
             val body = when {
+                refuse -> """{"user_info":{"auth":0}}"""
                 "_categories" in query -> """[{"category_id":"1","category_name":"All"}]"""
                 "get_vod_streams" in query -> (1..movieCount).joinToString(",", "[", "]") { """{"stream_id":$it,"name":"Film $it","category_id":"1","added":"${1700000000 + it}"}""" }
                 "get_series_info" in query -> """{"info":{},"episodes":{"1":[${(1..episodeCount).joinToString(",") { """{"id":"$it","episode_num":$it,"title":"Part $it","season":1}""" }}]}}"""
@@ -436,9 +439,11 @@ class AppTest {
         // Without the provider, the downloads are still there.
         server.stop(0)
         val offline = AppModel(model.getApplication())
-        waitIdling { offline.error != null }
+        waitIdling { offline.error != null && Section.entries.none(offline::isLoading) }
         compose.runOnIdle {
-            assertEquals(Screen.LoginForm, offline.screen)
+            // So are the lists.
+            assertEquals(Screen.Home, offline.screen)
+            assertEquals(listOf("Test Movie"), offline.catalogs[Section.MOVIES]!!.entries.map { it.name })
             offline.open(Screen.Downloads)
             offline.watch(movie, offline.downloads.around(movie))
             assertEquals("file", offline.player.currentMediaItem!!.localConfiguration!!.uri.scheme)
@@ -593,6 +598,37 @@ class AppTest {
         movieCount = 13
         pass(8)
         assertEquals("Film 13", model.newestMovie())
+    }
+
+    @Test
+    fun startsWithTheListsOfTheLastTime() {
+        val model = growing()
+        val lists = java.io.File(model.getApplication<Application>().noBackupFilesDir, "lists")
+        waitIdling { lists.list().orEmpty().toSet() == setOf("live", "movies", "series") }
+        movieCount = 11
+        val again = AppModel(model.getApplication())
+        assertEquals("does not wait for anything", Screen.Home, again.screen)
+        waitIdling { again.account != null && Section.entries.all { it in again.catalogs } }
+        assertEquals("Film 10", again.newestMovie())
+        assertEquals("a recent list is not fetched again", 1, movieChecks)
+        assertTrue(again.report(), "kept on the phone" in again.report())
+
+        // An old one is, right after the start.
+        lists.listFiles()!!.forEach { it.setLastModified(System.currentTimeMillis() - 3 * 3600_000) }
+        val later = AppModel(model.getApplication())
+        later.onVisible()
+        waitIdling { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1)); later.catalogs[Section.MOVIES]?.entries?.size == 11 }
+        waitIdling { System.currentTimeMillis() - java.io.File(lists, "movies").lastModified() < 3600_000 }
+        waitIdling { System.currentTimeMillis() - java.io.File(lists, "live").lastModified() < 3600_000 }
+
+        // A subscription that ended leads to the login, and logging out leaves nothing behind.
+        refuse = true
+        val refused = AppModel(model.getApplication())
+        waitIdling { refused.screen == Screen.LoginForm }
+        assertEquals("Username or password is not accepted.", refused.error)
+        assertEquals("demo", refused.savedLogin.username)
+        refused.logout()
+        waitIdling { lists.list().orEmpty().isEmpty() }
     }
 
     @Test

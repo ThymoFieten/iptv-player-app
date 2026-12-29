@@ -99,7 +99,7 @@ fun HomeTab(model: AppModel) {
             }
         }
         if (model.downloads.items.isNotEmpty()) item { DownloadsCard(model, Modifier.padding(horizontal = 20.dp)) }
-        item {
+        if (Section.LIVE in model.catalogs) item {
             SectionTitle("Favourites on now", "See all".takeIf { favourites.isNotEmpty() }) {
                 model.choose(Section.LIVE, Group.Favourites)
                 model.openTab(Tab.LIVE)
