@@ -15,11 +15,9 @@ jobs:
       - run: |
           sudo chmod 666 /dev/kvm
           ci/phone.sh start
-      - name: 0.22 gets 0.23 from the real page by itself
+      - name: 0.23 gets 0.24 from the real page by itself
         run: |
-          curl -sfLO https://github.com/ThymoFieten/iptv-player/raw/main/iptv-player-0.22.apk
+          curl -sfL https://github.com/ThymoFieten/iptv-player/releases/download/v0.24/iptv-player.apk -o iptv-player-0.24.apk
           curl -sfLO https://github.com/ThymoFieten/iptv-player/raw/main/iptv-player-0.23.apk
           sha256sum ./*.apk
-          ci/phone.sh live iptv-player-0.22.apk iptv-player-0.23.apk
-      - if: ${{ !cancelled() }}
-        run: ci/phone.sh over iptv-player-0.22.apk iptv-player-0.23.apk
+          ci/phone.sh live iptv-player-0.23.apk iptv-player-0.24.apk
