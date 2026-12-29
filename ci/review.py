@@ -64,7 +64,7 @@ def comment(first, problems, dropped):
 
 def prepare():
     base = os.environ["BASE"]
-    write("change.diff", run("git", "diff", f"{base}...HEAD", "--", ".", ":!config/detekt-baseline.xml"))
+    write("change.diff", run("git", "diff", f"{base}...HEAD"))
     write("intent.md", f"# {os.environ['TITLE']}\n\n{os.environ['BODY']}\n")
     comments = json.loads(run("gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{os.environ['PULL']}/comments?per_page=100"))
     write("before.md", last_review(comments))

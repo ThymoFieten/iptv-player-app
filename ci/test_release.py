@@ -35,7 +35,12 @@ class ReleaseTest(unittest.TestCase):
         self.assertRaises(SystemExit, release.readme, "no link", "0.23")
 
     def test_description_is_what_the_app_reads(self):
-        self.assertEqual({"code": 23, "name": "0.23", "apk": "https://x/a.apk", "sha256": "ab", "commit": "c1"}, json.loads(release.describe(23, "0.23", "ab", "https://x/a.apk", "c1")))
+        self.assertEqual({"code": 23, "name": "0.23", "apk": "https://x/a.apk", "sha256": "ab", "commit": "c1", "source": "s1"},
+                         json.loads(release.describe(23, "0.23", "ab", "https://x/a.apk", "c1", "s1")))
+
+    def test_bringing_back_a_version_judges_nothing_on_main(self):
+        self.assertEqual(("head", "head"), release.origin({"commit": "last"}, "head", None))
+        self.assertEqual(("last", "tagged"), release.origin({"commit": "last"}, "head", "tagged"))
 
 
 if __name__ == "__main__":

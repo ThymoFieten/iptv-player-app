@@ -91,15 +91,20 @@ jobs:
           sudo chmod 666 /dev/kvm
           ci/phone.sh start
           ci/phone.sh over "$RUNNER_TEMP/published.apk" "$RUNNER_TEMP/new.apk"
+      - name: Mark the source of the version on the phones
+        if: steps.plan.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I ci/release.py tag
       - name: Publish
         if: steps.plan.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+          AGAIN: ${{ inputs.again }}
           CODE: ${{ steps.plan.outputs.code }}
         run: python3 -I ci/release.py publish "$RUNNER_TEMP/new.apk" "$CODE"
-      - name: Remember what was released
+      - name: Mark the source of the new version
         if: steps.plan.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          NAME: ${{ steps.plan.outputs.name }}
-        run: gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/v$NAME" -f "sha=$GITHUB_SHA" --silent
+        run: python3 -I ci/release.py tag

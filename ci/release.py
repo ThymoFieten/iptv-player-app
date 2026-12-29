@@ -2,6 +2,7 @@
 
   release.py plan      writes release, code and name to $GITHUB_OUTPUT
   release.py publish APK CODE
+  release.py tag       marks the source of the published version, so that it can be brought back
 
 Every phone installs a published version by itself and cannot go back, so this stops when in doubt.
 """
@@ -55,9 +56,14 @@ def unreviewed(commits, pulls_of, checks_of):
     return bad
 
 
-def describe(code, name, sha256, apk, commit):
-    """What the app reads. It ignores the commit, which tells the next release where this one ended."""
-    return json.dumps({"code": code, "name": name, "apk": apk, "sha256": sha256, "commit": commit}) + "\n"
+def describe(code, name, sha256, apk, commit, source):
+    """What the app reads. It ignores the last two: up to where main was judged, and what this version was built from."""
+    return json.dumps({"code": code, "name": name, "apk": apk, "sha256": sha256, "commit": commit, "source": source}) + "\n"
+
+
+def origin(latest, head, earlier):
+    """The commit and source of a new version. One that is brought back judged nothing on main, so what waits there keeps waiting."""
+    return (latest["commit"], earlier) if earlier else (head, head)
 
 
 def readme(text, name):
@@ -74,6 +80,10 @@ def published():
     return json.loads(run("gh", "api", f"repos/{PAGE}/contents/latest.json", "-H", "Accept: application/vnd.github.raw+json"))
 
 
+def source_of(tag):
+    return run("git", "rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}")
+
+
 def plan():
     latest = published()
     code, name = next_version(latest)
@@ -83,7 +93,7 @@ def plan():
     if again:
         if not re.fullmatch(r"v[\d.]+", again):
             raise SystemExit("Give the name of an earlier version, such as v0.23.")
-        run("git", "rev-parse", "--verify", f"refs/tags/{again}")
+        source_of(again)
         release = True
     else:
         files = run("git", "diff", "--name-only", last, "HEAD").splitlines()
@@ -110,6 +120,9 @@ def publish(apk, code):
     sha256 = hashlib.sha256(open(apk, "rb").read()).hexdigest()
     upload = os.path.join(os.environ["RUNNER_TEMP"], "iptv-player.apk")
     os.replace(apk, upload)
+    # An earlier run can have stopped after the upload. No phone knows that file, because the page is still at an older version.
+    if any(r["tag_name"] == tag for r in github(f"repos/{PAGE}/releases?per_page=100")):
+        run("gh", "release", "delete", tag, "--repo", PAGE, "--cleanup-tag", "--yes")
     run("gh", "release", "create", tag, upload, "--repo", PAGE, "--target", "main", "--title", f"IPTV Player {name}", "--notes", "Installs itself on phones that have the app.")
     link = f"https://github.com/{PAGE}/releases/download/{tag}/iptv-player.apk"
     with urllib.request.urlopen(link, timeout=120) as answer:
@@ -120,7 +133,9 @@ def publish(apk, code):
     page = os.path.join(folder, "README.md")
     text = readme(open(page).read(), name)
     open(page, "w").write(text)
-    open(os.path.join(folder, "latest.json"), "w").write(describe(code, name, sha256, link, os.environ["GITHUB_SHA"]))
+    again = os.environ.get("AGAIN", "")
+    commit, source = origin(latest, os.environ["GITHUB_SHA"], source_of(again) if again else None)
+    open(os.path.join(folder, "latest.json"), "w").write(describe(code, name, sha256, link, commit, source))
     run("git", "-C", folder, "-c", "user.name=release", "-c", "user.email=release@users.noreply.github.com", "commit", "--quiet", "-am", f"Publish IPTV Player {name}")
     run("git", "-C", folder, "push", "--quiet")
     for _ in range(20):
@@ -131,5 +146,12 @@ def publish(apk, code):
     raise SystemExit("Published, but the address that phones read still shows the old version.")
 
 
+def tag():
+    latest, repo = published(), os.environ["GITHUB_REPOSITORY"]
+    name = f"refs/tags/v{latest['name']}"
+    if all(r["ref"] != name for r in github(f"repos/{repo}/git/matching-refs/{name.removeprefix('refs/')}")):
+        run("gh", "api", f"repos/{repo}/git/refs", "-f", f"ref={name}", "-f", f"sha={latest.get('source', latest['commit'])}")
+
+
 if __name__ == "__main__":
-    {"plan": plan, "publish": publish}[sys.argv[1]](*sys.argv[2:])
+    {"plan": plan, "publish": publish, "tag": tag}[sys.argv[1]](*sys.argv[2:])
