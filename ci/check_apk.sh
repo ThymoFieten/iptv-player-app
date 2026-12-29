@@ -8,7 +8,8 @@ fail() { echo "FAILED: $*" >&2; exit 1; }
 [ "$("$A" manifest application-id "$1")" = app.iptvplayer.cast ] || fail "wrong package name"
 [ "$("$A" manifest version-code "$1")" = "$3" ] || fail "wrong version"
 [ "$("$A" manifest version-code "$1")" -gt "$("$A" manifest version-code "$2")" ] || fail "not newer than the published version"
-[ -n "$(key "$2")" ] && [ "$(key "$1")" = "$(key "$2")" ] || fail "signed with another key than the published version"
+[ -n "$(key "$2")" ] || fail "the published version has no readable signature"
+[ "$(key "$1")" = "$(key "$2")" ] || fail "signed with another key than the published version"
 permissions=$("$A" manifest permissions "$1")
 for p in INTERNET REQUEST_INSTALL_PACKAGES UPDATE_PACKAGES_WITHOUT_USER_ACTION; do grep -q "android.permission.$p$" <<<"$permissions" || fail "no permission $p"; done
 folder=$(mktemp -d); unzip -q "$1" 'classes*.dex' -d "$folder"

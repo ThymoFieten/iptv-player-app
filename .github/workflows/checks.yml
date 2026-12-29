@@ -38,6 +38,7 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37.2" > /dev/null
       - name: Style, Android lint and unit tests
+        if: ${{ !cancelled() }}
         run: ./gradlew --continue detekt lintDebug testDebugUnitTest
       - name: Keep the reports
         if: failure()
