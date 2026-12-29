@@ -43,13 +43,17 @@ still_works() {
 
 case "$1" in
 start)
+    # The two tools disagree about where an emulator belongs, unless told.
+    export ANDROID_AVD_HOME="${RUNNER_TEMP:-/tmp}/avd"
+    mkdir -p "$ANDROID_AVD_HOME"
+    log="${RUNNER_TEMP:-/tmp}/emulator.log"
     yes | "$TOOLS/sdkmanager" --licenses >/dev/null 2>&1 || true
     "$TOOLS/sdkmanager" --install emulator platform-tools "$IMAGE" >/dev/null
     echo no | "$TOOLS/avdmanager" create avd --force --name ci --package "$IMAGE" >/dev/null
-    nohup "$ANDROID_HOME/emulator/emulator" -avd ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 >"${RUNNER_TEMP:-/tmp}/emulator.log" 2>&1 &
-    timeout 300 "$ADB" wait-for-device
+    nohup "$ANDROID_HOME/emulator/emulator" -avd ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 >"$log" 2>&1 &
+    timeout 120 "$ADB" wait-for-device || { tail -40 "$log"; exit 1; }
     # shellcheck disable=SC2016 # Runs on the phone.
-    timeout 300 "$ADB" shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+    timeout 300 "$ADB" shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 "$log"; exit 1; }
     "$ADB" root >/dev/null; sleep 3; "$ADB" wait-for-device
     ;;
 self-update)
