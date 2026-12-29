@@ -7,11 +7,9 @@ import android.content.pm.PackageInstaller
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.sun.net.httpserver.HttpServer
-import java.io.IOException
-import java.net.InetSocketAddress
-import java.security.MessageDigest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -26,6 +24,9 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
+import java.io.IOException
+import java.net.InetSocketAddress
+import java.security.MessageDigest
 
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35])
@@ -50,6 +51,7 @@ class UpdaterTest {
 
     private fun release(code: Int, sha256: String = sha) = """{"code":$code,"name":"0.$code","apk":"app.apk","sha256":"$sha256"}"""
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun <T> await(block: suspend () -> T): T {
         val work = CoroutineScope(Dispatchers.Main).async { runCatching { block() } }
         val until = System.currentTimeMillis() + 10_000

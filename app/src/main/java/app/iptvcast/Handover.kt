@@ -12,10 +12,10 @@ import android.os.Process
 import android.util.Log
 import androidx.core.content.edit
 import androidx.core.net.toUri
-import java.io.File
-import java.io.FileNotFoundException
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.io.FileNotFoundException
 
 /**
  * Android sees a renamed app as another app that starts empty. This gives what the app remembers to the renamed one,

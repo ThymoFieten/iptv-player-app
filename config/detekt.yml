@@ -1,0 +1,61 @@
+# Only what differs from detekt's defaults. Formatting is fixed by itself: ./gradlew detekt --auto-correct
+complexity:
+  # Existing long and branchy functions are listed in detekt-baseline.xml. New ones are refused.
+  CyclomaticComplexMethod:
+    allowedComplexity: 20
+    ignoreAnnotated: ['Test']
+  LongMethod:
+    allowedLines: 80
+  TooManyFunctions:
+    active: false # Says nothing about a file with many small composables.
+  LargeClass:
+    excludes: ['**/test/**']
+  ComplexCondition:
+    active: false
+exceptions:
+  SwallowedException:
+    active: false # Provider answers are often broken; the code turns that into words for the user.
+naming:
+  FunctionNaming:
+    ignoreAnnotated: ['Composable']
+  MatchingDeclarationName:
+    active: false
+style:
+  StringShouldBeRawString:
+    active: false
+  MagicNumber:
+    active: false # Sizes and colours in Compose.
+  MaxLineLength:
+    maxLineLength: 200
+    excludeCommentStatements: true
+  ReturnCount:
+    active: false
+  LoopWithTooManyJumpStatements:
+    active: false
+  ThrowsCount:
+    active: false
+ktlint:
+  active: true
+  # The code puts what belongs together on one line, so the rules that spread it out are off.
+  ArgumentListWrapping: { active: false }
+  BinaryExpressionWrapping: { active: false }
+  BlankLineBetweenWhenConditions: { active: false }
+  ClassSignature: { active: false }
+  EnumWrapping: { active: false }
+  FunctionExpressionBody: { active: false }
+  FunctionLiteral: { active: false }
+  FunctionNaming: { active: false }
+  FunctionSignature: { active: false }
+  KdocWrapping: { active: false }
+  MaximumLineLength: { active: false }
+  MixedConditionOperators: { active: false }
+  MultilineLoop: { active: false }
+  MultiLineIfElse: { active: false }
+  NoSemicolons: { active: false }
+  ParameterListWrapping: { active: false }
+  PropertyWrapping: { active: false }
+  SpacingBetweenDeclarationsWithComments: { active: false }
+  StatementWrapping: { active: false }
+  SpacingBetweenDeclarationsWithAnnotations: { active: false }
+  StringShouldBeRawString: { active: false }
+  Wrapping: { active: false }

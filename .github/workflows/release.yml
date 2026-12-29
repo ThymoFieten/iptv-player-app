@@ -1,0 +1,99 @@
+# Sends what is on main to every phone, once all checks pass. Android cannot go back to an older version.
+# To stop releases: Actions > Release > "..." > Disable workflow.
+# To bring an earlier version back: Actions > Release > Run workflow, with its name. It goes out under a new number.
+name: Release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      again:
+        description: Earlier version to bring back, such as v0.23. Empty releases main.
+        default: ""
+permissions:
+  contents: read
+concurrency:
+  group: release
+jobs:
+  checks:
+    if: ${{ !inputs.again }}
+    uses: ./.github/workflows/checks.yml
+
+  release:
+    name: Release
+    needs: checks
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (needs.checks.result == 'success' || inputs.again) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      pull-requests: read
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Decide
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AGAIN: ${{ inputs.again }}
+        run: python3 -I ci/release.py plan
+      - name: Take the earlier version
+        if: inputs.again && steps.plan.outputs.release == 'true'
+        env:
+          AGAIN: ${{ inputs.again }}
+        run: |
+          rm -rf app
+          git checkout "refs/tags/$AGAIN" -- app build.gradle.kts settings.gradle.kts gradle.properties gradle gradlew config
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: steps.plan.outputs.release == 'true'
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@d9d69bd53b82c40a04b07db222e699e178d0a04e # v6.5.0
+        if: steps.plan.outputs.release == 'true'
+        with:
+          cache-disabled: true
+      - name: Build and sign
+        if: steps.plan.outputs.release == 'true'
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          SIGNING_KEY_FILE: ${{ runner.temp }}/signing.keystore
+          CODE: ${{ steps.plan.outputs.code }}
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37.2" > /dev/null
+          base64 -d <<< "$SIGNING_KEY" > "$SIGNING_KEY_FILE"
+          trap 'rm -f "$SIGNING_KEY_FILE"' EXIT
+          ./gradlew assembleRelease "-PversionCode=$CODE"
+          mv app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/new.apk"
+      - name: Compare with the version on the phones
+        if: steps.plan.outputs.release == 'true'
+        env:
+          CODE: ${{ steps.plan.outputs.code }}
+        run: |
+          curl -sfL https://raw.githubusercontent.com/ThymoFieten/iptv-player/main/latest.json -o latest.json
+          address=$(python3 -c 'import json, urllib.parse as u; print(u.urljoin("https://raw.githubusercontent.com/ThymoFieten/iptv-player/main/latest.json", json.load(open("latest.json"))["apk"]))')
+          curl -sfL "$address" -o "$RUNNER_TEMP/published.apk"
+          echo "$(jq -r .sha256 latest.json)  $RUNNER_TEMP/published.apk" | sha256sum -c
+          ci/check_apk.sh "$RUNNER_TEMP/new.apk" "$RUNNER_TEMP/published.apk" "$CODE"
+      - name: Install it over the version on the phones
+        if: steps.plan.outputs.release == 'true'
+        run: |
+          sudo chmod 666 /dev/kvm
+          ci/phone.sh start
+          ci/phone.sh over "$RUNNER_TEMP/published.apk" "$RUNNER_TEMP/new.apk"
+      - name: Publish
+        if: steps.plan.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+          CODE: ${{ steps.plan.outputs.code }}
+        run: python3 -I ci/release.py publish "$RUNNER_TEMP/new.apk" "$CODE"
+      - name: Remember what was released
+        if: steps.plan.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ steps.plan.outputs.name }}
+        run: gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/v$NAME" -f "sha=$GITHUB_SHA" --silent

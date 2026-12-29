@@ -3,6 +3,7 @@ package app.iptvcast.convert
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.annotation.WorkerThread
+import androidx.core.net.toUri
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
@@ -46,7 +47,7 @@ class QualityCheck(private val sources: DataSource.Factory) {
             }
         }
 
-        private fun resolve(line: String) = Uri.parse(UriUtil.resolve(base, line.trim()))
+        private fun resolve(line: String) = UriUtil.resolve(base, line.trim()).toUri()
 
         fun uris() = lines.filter { it.isNotBlank() && !it.startsWith("#") }.map(::resolve)
 

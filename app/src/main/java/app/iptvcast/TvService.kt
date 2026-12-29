@@ -25,13 +25,13 @@ import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.toBitmap
-import kotlin.math.abs
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** What the player in the notifications and on the lock screen shows. */
 data class TvControls(
@@ -108,7 +108,7 @@ class TvService : Service() {
         shownAt = SystemClock.elapsedRealtime()
         loadPicture(controls.image)
         session.setPlaybackState(state(controls))
-        if (changed || before?.durationMs != controls.durationMs) describe(controls)
+        if (changed || before.durationMs != controls.durationMs) describe(controls)
         if (changed) keepAwake(controls.keepAwake)
     }
 
@@ -176,7 +176,7 @@ class TvService : Service() {
             .setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken).setShowActionsInCompactView(*buttons.indices.take(3).toIntArray()))
             .build()
         try {
-            ServiceCompat.startForeground(this, CARD, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            ServiceCompat.startForeground(this, CARD, notification, if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0)
             problem = null
         } catch (e: IllegalStateException) {
             // The app went to the background just before this. The TV plays on, and this phone goes along for as long as Android allows.

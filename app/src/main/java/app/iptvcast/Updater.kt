@@ -31,12 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
+import androidx.core.content.edit
 import androidx.core.net.toUri
-import java.io.File
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
-import java.security.MessageDigest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -49,6 +45,11 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONException
 import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
 
 /** A version that can be downloaded, as `latest.json` on the download page describes it. */
 data class Release(val code: Int, val name: String, val apk: String, val sha256: String) {
@@ -114,7 +115,7 @@ class Updater(private val context: Context, private val source: String = BuildCo
 
     private suspend fun look(): Release? {
         val latest = withContext(Dispatchers.IO) { Release.read(connect(source).use { it.inputStream.bufferedReader().readText() }, source) }
-        prefs.edit().putLong("checked", System.currentTimeMillis()).putInt("offered", latest.code).apply()
+        prefs.edit { putLong("checked", System.currentTimeMillis()).putInt("offered", latest.code) }
         offer = latest.takeIf { it.code > current }
         return offer
     }
@@ -248,7 +249,9 @@ class Updater(private val context: Context, private val source: String = BuildCo
             setSize(file.length())
             if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         }
-        installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
+        for (old in installer.mySessions) {
+            val _ = runCatching { installer.abandonSession(old.sessionId) }
+        }
         val id = installer.createSession(params)
         installer.openSession(id).use { session ->
             session.openWrite("app", 0, file.length()).use { output ->

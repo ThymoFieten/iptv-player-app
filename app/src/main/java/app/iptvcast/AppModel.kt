@@ -35,11 +35,6 @@ import app.iptvcast.convert.QualityCheck
 import app.iptvcast.convert.StreamConverter
 import app.iptvcast.convert.UnsupportedVideo
 import app.iptvcast.convert.Way
-import java.io.File
-import java.io.IOException
-import java.util.Locale
-import kotlin.math.abs
-import kotlin.math.pow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -56,6 +51,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.pow
 
 sealed interface Screen {
     data object LoginForm : Screen

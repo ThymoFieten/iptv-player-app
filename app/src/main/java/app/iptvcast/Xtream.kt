@@ -4,14 +4,14 @@ import android.util.Base64
 import android.util.JsonReader
 import android.util.JsonToken
 import android.util.MalformedJsonException
+import org.json.JSONException
+import org.json.JSONObject
 import java.io.IOException
 import java.io.Reader
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.util.concurrent.CancellationException
-import org.json.JSONException
-import org.json.JSONObject
 
 data class Login(val server: String, val username: String, val password: String)
 data class Account(val status: String, val formats: List<String>, val maxConnections: String)

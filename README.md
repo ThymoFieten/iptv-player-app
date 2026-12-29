@@ -4,14 +4,25 @@ Android app (Kotlin, Compose, Media3, Google Cast) for watching Xtream IPTV and 
 Home, live TV with a guide grid, movies, series and search over everything, with favourites, starred groups, resume and a TV remote. Design: see `../design/`. Amber (`Ink.amber`) only means "on the TV".
 
 - Build: set `ANDROID_HOME`, then `./gradlew assembleDebug` (needs `platforms;android-37.2`; Gradle downloads the rest).
-- Test: `./gradlew testDebugUnitTest`. Surround sound needs a device or emulator: `./gradlew connectedDebugAndroidTest`
+- Check: `./gradlew detekt lintDebug testDebugUnitTest`; `./gradlew detekt --auto-correct` repairs the formatting. Surround sound needs a device or emulator: `./gradlew connectedDebugAndroidTest`
 - Chromecasts refuse mkv files. `convert/` lets the phone repackage them as HLS (picture unchanged: H.264 in TS, HEVC in MP4 parts, because a Chromecast takes no HEVC in TS, tried as DASH, then as DASH and HLS described as HD (some TVs refuse 4K by its description alone), then as one seekable file made on the fly, without subtitles; sound to stereo AAC) and serve them to the TV over Wi-Fi.
 - The converter also offers the text subtitles of a file as WebVTT, next to the picture in one HLS stream, and sends one spoken language. Subtitles that are pictures (PGS, VobSub) cannot go to the TV.
 - `Downloads.kt` keeps movies and episodes on the phone as the provider sends them. Android runs the queue as a user-initiated job (`DownloadService`). It lets go of the provider's single stream while something else plays.
 - `AppModel.keepFresh` fetches the movie and series lists again while the app is open and the lists are over 30 minutes old (6 hours on mobile data), but not while this phone plays, converts or downloads. Xtream has no way to ask for only what is new.
 - `Recommender.kt` suggests titles on the phone itself, from the genre, cast, director, rating and groups in the provider's lists. It must keep working when a provider leaves any of those out.
-- `Feedback.kt`: "Report a problem or idea" shares a text to Discord through Android. `/mnt/project-files/iptv-reports/reports.py` reads the channel and looks for `Feedback.MARK`. The details leave out video names and the login.
+- `Feedback.kt`: "Report a problem or idea" shares a text to Discord through Android. `reports.py` (outside this repository) reads the channel and looks for `Feedback.MARK`. The details leave out video names and the login.
 - `Updater.kt` reads `latest.json` on the public download page (`updateSource` in `app/build.gradle.kts`) and installs a newer version over this one. Example: `{"code": 22, "name": "0.22", "apk": "iptv-player-0.22.apk", "sha256": "..."}`. The page holds only that file and APKs, never the source or the key.
 - Up to 0.20 the app was called IPTV Cast (`app.iptvcast`). `Handover.kt` moves the login, favourites and history. `./gradlew assembleDebug -PappId=app.iptvcast` builds the old app that can hand them over (from 0.21).
-- `debug.keystore` signs every test build, so that a new version installs over the old one. Keep it.
+- The key that signs the published app is only in the secret `SIGNING_KEY` and in the project files. Without that key no phone accepts an update. Never put it in the repository.
 - Playback report > "Check what this TV can play" (`AppModel.checkTv`) casts short clips from `assets/check-*.mkv` in different ways and puts the results in the report. The report also lists what the TV asked for while an HEVC film was tried.
+
+## From a change to the phones
+
+1. A pull request starts three checks. **Code**: keys left in the code, style, Android lint, unit tests. **Phone**: the app starts on an emulator and updates itself to a newer build. **Review**: Claude looks for what code cannot check (`REVIEW.md`).
+2. After the merge, **Release** repeats Code and Phone on main. If something changed that reaches the phones and all of it passed the review, it signs a version with the next number, installs it over the published one on an emulator, and publishes it (`ci/release.py`).
+3. Phones install it by themselves within about a day.
+
+- Stop releases: [Release](../../actions/workflows/release.yml) > "..." > Disable workflow. The other checks go on.
+- Bring back an earlier version: the same page > Run workflow, with its name (such as `v0.23`). Take the bad change out of main as well, or the next release brings it back.
+- Secrets: `SIGNING_KEY` (the keystore in base64), `PUBLISH_TOKEN` (may write to the public repository iptv-player), `CLAUDE_CODE_OAUTH_TOKEN` (the review).
+- GitHub only enforces rules for main in private repositories on a paid plan. That is why the release itself refuses commits without a passed review.

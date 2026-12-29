@@ -1,7 +1,5 @@
 package app.iptvcast
 
-import org.robolectric.Robolectric
-import androidx.test.platform.app.InstrumentationRegistry
 import android.media.session.PlaybackState
 import android.os.Looper
 import androidx.compose.ui.semantics.Role
@@ -18,12 +16,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.AnnotatedString
-import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.lifecycle.viewModelScope
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.sun.net.httpserver.HttpServer
-import java.net.InetSocketAddress
-import java.time.Duration
-import java.util.Base64
 import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -34,8 +30,12 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.net.InetSocketAddress
+import java.time.Duration
+import java.util.Base64
 
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35], qualifiers = "w390dp-h844dp")

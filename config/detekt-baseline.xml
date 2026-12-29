@@ -1,0 +1,40 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>CyclomaticComplexMethod:AppModel.kt:AppModel$fun playOnTv</ID>
+    <ID>CyclomaticComplexMethod:AppTest.kt:AppTest$@Before fun startServer</ID>
+    <ID>CyclomaticComplexMethod:Caster.kt:Caster$suspend fun play: String?</ID>
+    <ID>CyclomaticComplexMethod:DownloadScreens.kt:@Composable private fun DownloadDialog</ID>
+    <ID>CyclomaticComplexMethod:Downloads.kt:Downloads$private suspend fun fetch</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt:@OptIn(ExperimentalLayoutApi::class) @Composable fun AppScreen</ID>
+    <ID>CyclomaticComplexMethod:Recommender.kt:Recommender$fun suggest: Suggestions?</ID>
+    <ID>CyclomaticComplexMethod:RemoteScreen.kt:@Composable fun RemoteScreen</ID>
+    <ID>CyclomaticComplexMethod:SegmentMaker.kt:SegmentMaker$fun make: Boolean</ID>
+    <ID>CyclomaticComplexMethod:SegmentMaker.kt:SegmentMaker$fun open</ID>
+    <ID>CyclomaticComplexMethod:StreamConverter.kt:StreamConverter$private fun answer</ID>
+    <ID>CyclomaticComplexMethod:StreamConverter.kt:StreamConverter$private fun sendFile</ID>
+    <ID>CyclomaticComplexMethod:WatchScreen.kt:@Composable fun FullScreenVideo</ID>
+    <ID>Indentation:RecommenderTest.kt:RecommenderTest$ </ID>
+    <ID>LargeClass:AppModel.kt:AppModel : AndroidViewModel</ID>
+    <ID>LongMethod:AppModel.kt:AppModel$fun playOnTv</ID>
+    <ID>LongMethod:AppTest.kt:AppTest$@Before fun startServer</ID>
+    <ID>LongMethod:WatchScreen.kt:@Composable fun FullScreenVideo</ID>
+    <ID>MaxLineLength:AppModel.kt:AppModel$StreamConverter(url.toUri(), sources, File(getApplication&lt;Application&gt;().cacheDir, "convert-${System.nanoTime()}"), languages().copy(soundNumber = sound), withSubtitles, chooseWay = { isUhd -&gt; waysFor(isUhd).let { it[refusals.coerceAtMost(it.lastIndex)] } })</ID>
+    <ID>MaxLineLength:AppModel.kt:AppModel$val converting = StreamConverter("asset:///${check.clip}".toUri(), sources, File(getApplication&lt;Application&gt;().cacheDir, "convert-${System.nanoTime()}"), chooseWay = { check.way }, mp4Always = true)</ID>
+    <ID>MaxLineLength:AppModel.kt:AppModel$val failure = withTimeoutOrNull(CHECK_MS) { caster.play(url, clip, converting.castType, 0, mp4Segments = !converting.isFile) ?: "plays${caster.pictureSize()?.let { " at $it" }.orEmpty()}" }</ID>
+    <ID>MaxLineLength:AppTest.kt:AppTest$"""{"stream_id":$it,"name":"Film $it","category_id":"1","genre":"${if (it % 2 == 0) "Western" else "Comedy"}","cast":null,"rating":${if (it == 60) "\"\"" else "7.$it"},"year":"2020"}"""</ID>
+    <ID>MaxLineLength:ConvertTest.kt:ConvertTest$StreamConverter(Uri.fromFile(it), DefaultDataSource.Factory(InstrumentationRegistry.getInstrumentation().targetContext), folder.newFolder(), Languages(subtitles = "nl"), chooseWay = { way }, mp4Always = true)</ID>
+    <ID>MaxLineLength:Feedback.kt:if (opened) "Discord opens in $channel. Hold your finger on the message box there, tap Paste, and send it." else "Discord could not be opened. Your report is copied, so you can paste it in $channel yourself."</ID>
+    <ID>MaxLineLength:RecommenderTest.kt:RecommenderTest$assertEquals(listOf("1917", "blade runner 2049", "mission impossible", "toy story 2"), listOf("1917", "Blade Runner 2049", "Mission: Impossible", "Toy Story 2 (1999)").map(Recommender::titleKey))</ID>
+    <ID>MaxLineLength:RemoteScreen.kt:Text(if (offer.pictures &gt; 0) "The subtitles in this video are pictures, which the TV cannot show. They do work on your phone." else "None in this video.", color = Ink.muted, style = Type.small)</ID>
+    <ID>MaxLineLength:SegmentMaker.kt:SegmentMaker$class</ID>
+    <ID>MaxLineLength:StreamConverter.kt:StreamConverter$append("&lt;AdaptationSet contentType=\"text\" mimeType=\"text/vtt\" lang=\"${escaped(choice.language.ifEmpty { "und" })}\"&gt;&lt;Role schemeIdUri=\"urn:mpeg:dash:role:2011\" value=\"subtitle\"/&gt;")</ID>
+    <ID>NestedBlockDepth:Downloads.kt:Downloads$private suspend fun fetch</ID>
+    <ID>NestedBlockDepth:RecommenderTest.kt:RecommenderTest$@Test fun followsAnyTasteOnAnyProvider</ID>
+    <ID>TooGenericExceptionCaught:AppModel.kt:AppModel$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:Handover.kt:Handover$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:StereoAac.kt:StereoAac$e: RuntimeException</ID>
+    <ID>TooGenericExceptionCaught:StreamConverter.kt:StreamConverter$e: Exception</ID>
+  </CurrentIssues>
+</SmellBaseline>
