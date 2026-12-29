@@ -35,6 +35,7 @@ private fun pictureEntry(width: Int, height: Int) =
     Bytes().zeros(6).u16(1).zeros(16).u16(width).u16(height).u32(0x480000).u32(0x480000).u32(0).u16(1).zeros(32).u16(24).u16(0xFFFF)
 
 /** H.264 normally goes out as TS. In MP4 it shows whether a TV that refuses HEVC refuses MP4 parts or HEVC itself. */
+@OptIn(UnstableApi::class)
 class AvcSetup(format: Format) : PictureSetup {
     private val sets = format.initializationData.flatMap(::nalUnits)
     private val sps = sets.first { it[0].toInt() and 0x1F == 7 }

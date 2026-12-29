@@ -68,8 +68,8 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
-import java.util.Locale
 import kotlinx.coroutines.delay
+import java.util.Locale
 
 /** Movies and episodes always fill the screen. A channel does so when the phone is turned sideways. */
 @Composable
@@ -113,7 +113,7 @@ private fun leaveFullScreen(activity: Activity?, model: AppModel, live: Boolean)
 }
 
 @Composable
-private fun overVideo(modifier: Modifier = Modifier) = modifier.clip(CircleShape).background(Ink.overVideo)
+private fun Modifier.overVideo() = clip(CircleShape).background(Ink.overVideo)
 
 @Composable
 private fun VideoButton(icon: ImageVector?, label: String, size: Dp, onClick: () -> Unit, text: String? = null) =
@@ -183,7 +183,7 @@ fun FullScreenVideo(model: AppModel, screen: Screen.Watch) {
             TvPill(model, video, screen.siblings)
         }
         Column(Modifier.align(Alignment.Center), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
-            model.playError?.let { Text(it, overVideo().padding(horizontal = 20.dp, vertical = 10.dp), Ink.text) }
+            model.playError?.let { Text(it, Modifier.overVideo().padding(horizontal = 20.dp, vertical = 10.dp), Ink.text) }
             Row(horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.CenterVertically) {
                 val player = model.player
                 if (video.isLive) {
@@ -317,8 +317,8 @@ fun WatchScreen(model: AppModel, screen: Screen.Watch) = Column(Modifier.fillMax
             Box(Modifier.align(Alignment.Center)) { VideoButton(Icons.play, "Play on this phone", 72.dp, { model.playOnPhone(channel) }) }
         }
         Row(Modifier.fillMaxWidth().padding(8.dp), Arrangement.SpaceBetween) {
-            RoundButton(Icons.back, "Back", model::back, overVideo(), Ink.text)
-            RoundButton(Icons.fullScreen, "Full screen", { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }, overVideo(), Ink.text)
+            RoundButton(Icons.back, "Back", model::back, Modifier.overVideo(), Ink.text)
+            RoundButton(Icons.fullScreen, "Full screen", { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }, Modifier.overVideo(), Ink.text)
         }
     }
     Column(Modifier.verticalScroll(rememberScrollState())) {

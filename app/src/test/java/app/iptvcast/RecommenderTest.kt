@@ -1,11 +1,11 @@
 package app.iptvcast
 
-import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.random.Random
 
 /** Uses made-up providers, because the suggestions have to work for any list and any taste. */
 class RecommenderTest {
@@ -138,7 +138,8 @@ class RecommenderTest {
         assertNull(Recommender(mapOf(Section.MOVIES to Catalog(emptyList(), emptyList()).prepare()), emptyList()).suggest(Section.MOVIES))
     }
 
-    private fun small(vararg titles: Triple<String, String, String>, categories: List<Category> = listOf(Category("1", "NL | Films"), Category("2", "EN | Movies"), Category("3", "XXX Adults"))): Catalog {
+    private fun small(vararg titles: Triple<String, String, String>, categories: List<Category> =
+        listOf(Category("1", "NL | Films"), Category("2", "EN | Movies"), Category("3", "XXX Adults")),): Catalog {
         val traits = Traits.Builder()
         val entries = titles.mapIndexed { index, (name, category, genre) ->
             traits.add(name, genre, null, null, "7")

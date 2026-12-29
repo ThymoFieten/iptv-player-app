@@ -219,7 +219,7 @@ class StreamConverter(
         /** The times inside MP4 parts start [offset] later than the film. */
         fun template(files: String, offset: Long) = buildString {
             append("<SegmentTemplate timescale=\"1000\" presentationTimeOffset=\"$offset\" startNumber=\"0\" $files><SegmentTimeline>")
-            bounds.zipWithNext { start, end -> append("<S t=\"${start + offset}\" d=\"${end - start}\"/>") }
+            for ((start, end) in bounds.zipWithNext()) append("<S t=\"${start + offset}\" d=\"${end - start}\"/>")
             append("</SegmentTimeline></SegmentTemplate>")
         }
         val length = "PT%.3fS".format(java.util.Locale.ROOT, bounds.last() / 1_000.0)

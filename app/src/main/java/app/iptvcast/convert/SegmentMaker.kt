@@ -134,7 +134,7 @@ class SegmentMaker(uri: Uri, sources: DataSource.Factory, private val languages:
             if (way.isModest) (if (isHevc) MODEST_HEVC else MODEST_AVC) else picture?.codec ?: format.codecs.orEmpty(),
             (format.width / shrink).toInt(), (format.height / shrink).toInt(),
         )
-        val codecs = listOf(described.first).filter { it.isNotEmpty() }.plus( listOfNotNull("mp4a.40.2".takeIf { sound != null })).joinToString(",")
+        val codecs = listOf(described.first).filter { it.isNotEmpty() }.plus(listOfNotNull("mp4a.40.2".takeIf { sound != null })).joinToString(",")
         variant = "BANDWIDTH=${if (isHevc) 25_000_000 else 8_000_000},CODECS=\"$codecs\"" +
             (if (format.width > 0) ",RESOLUTION=${described.second}x${described.third}" else "") + describedRange?.let { ",VIDEO-RANGE=$it" }.orEmpty()
 

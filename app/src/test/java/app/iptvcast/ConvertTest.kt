@@ -1,9 +1,9 @@
 package app.iptvcast
 
 import android.net.Uri
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.media3.datasource.DefaultDataSource
 import androidx.test.platform.app.InstrumentationRegistry
 import app.iptvcast.convert.Choice
 import app.iptvcast.convert.Languages
@@ -13,14 +13,6 @@ import app.iptvcast.convert.StreamConverter
 import app.iptvcast.convert.Way
 import app.iptvcast.convert.toStereo
 import com.sun.net.httpserver.HttpServer
-import java.io.File
-import java.net.HttpURLConnection
-import java.net.InetAddress
-import java.net.InetSocketAddress
-import java.net.URL
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -31,6 +23,14 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.URL
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import javax.xml.parsers.DocumentBuilderFactory
 
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35])
@@ -237,7 +237,7 @@ class ConvertTest {
         fun sound(languages: Languages) = subtitled(languages, withSubtitles = false).use {
             val address = it.start(InetAddress.getLoopbackAddress())
             assertTrue(address, address.endsWith("/index.m3u8"))
-            URL(address).readText()
+            assertTrue(URL(address).readText().isNotEmpty())
             it.offer.sound to URL(URL(address), "1.ts").readBytes().size
         }
         val (english, large) = sound(Languages())

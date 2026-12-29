@@ -1,6 +1,7 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("dev.detekt")
 }
 
 android {
@@ -15,19 +16,23 @@ android {
         resValue("string", "app_name", if (applicationId == "app.iptvcast") "IPTV Cast (old)" else "IPTV Player")
         minSdk = 26
         targetSdk = 36
-        versionCode = 23
-        versionName = "0.23"
+        // The release sets the number, see ci/release.py. Local builds have the lowest one.
+        versionCode = providers.gradleProperty("versionCode").getOrElse("1").toInt()
+        versionName = if (versionCode == 1) "dev" else "0.$versionCode"
         // Where the app looks for newer versions. Tests can point it at another address.
         val updates = providers.gradleProperty("updateSource").getOrElse("https://raw.githubusercontent.com/ThymoFieten/iptv-player/main/latest.json")
         buildConfigField("String", "UPDATE_SOURCE", "\"$updates\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
-    // A fixed test key, so that every new build installs over the previous one.
-    signingConfigs.getByName("debug") {
-        storeFile = rootProject.file("debug.keystore")
-        storePassword = "android"
-        keyAlias = "androiddebugkey"
-        keyPassword = "android"
+    // Only the release has the key of the published app. Other builds get the key of the computer they are made on.
+    val key = providers.environmentVariable("SIGNING_KEY_FILE").orNull
+    if (key != null) {
+        signingConfigs.getByName("debug") {
+            storeFile = file(key)
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
     // What the phones get. Android runs a debug build many times slower, because it can be stopped and inspected at any moment.
     // The code is not shrunk, so that crash reports stay readable and Google Cast finds its classes.
@@ -41,7 +46,35 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    testOptions.unitTests.isIncludeAndroidResources = true
+    testOptions.unitTests {
+        isIncludeAndroidResources = true
+        // The log on GitHub has to tell what went wrong.
+        all {
+            it.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+            it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2/")
+        }
+    }
+    lint {
+        warningsAsErrors = true
+        abortOnError = true
+        // Newer versions come out all the time. A check must not turn red without a change in the code.
+        disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "OldTargetApi")
+        // The handover provider checks its caller itself. Free space is only a guess for the user.
+        // When someone moves to a new phone, Android may take the login and favourites along.
+        disable += setOf("ExportedContentProvider", "UsableSpace", "DataExtractionRules")
+    }
+}
+
+detekt {
+    buildUponDefaultConfig = true
+    baseline = rootProject.file("config/detekt-baseline.xml")
+    parallel = true
+    config.setFrom(rootProject.file("config/detekt.yml"))
+}
+
+kotlin.compilerOptions {
+    allWarningsAsErrors = true
+    freeCompilerArgs.add("-Xwarning-level=DEPRECATION:warning") // A newer library may deprecate things at any time.
 }
 
 dependencies {
@@ -59,6 +92,8 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-compose:3.7.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.7.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+
+    detektPlugins("dev.detekt:detekt-rules-ktlint-wrapper:2.0.0-alpha.8")
 
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")

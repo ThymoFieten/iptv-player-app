@@ -86,7 +86,7 @@ private class StereoAac(format: Format, private val onFrame: (Frame) -> Unit) : 
         }
         decoder.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
         val deadline = System.nanoTime() + 5_000_000_000
-        while (!drainDecoder(WAIT_US) && System.nanoTime() < deadline) Unit
+        while (!drainDecoder(WAIT_US) && System.nanoTime() < deadline) { /* The condition does the work. */ }
     }
 
     /** Returns true once everything came out. */
@@ -151,7 +151,7 @@ private class StereoAac(format: Format, private val onFrame: (Frame) -> Unit) : 
         }
         if (end) {
             val deadline = System.nanoTime() + 5_000_000_000
-            while (!drainEncoder(WAIT_US) && System.nanoTime() < deadline) Unit
+            while (!drainEncoder(WAIT_US) && System.nanoTime() < deadline) { /* The condition does the work. */ }
         } else {
             drainEncoder(0)
         }

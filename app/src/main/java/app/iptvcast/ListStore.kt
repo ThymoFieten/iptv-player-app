@@ -46,6 +46,7 @@ class ListStore(private val folder: File) {
     }
 
     /** Null if there is no list for this [login], or if it cannot be read. */
+    @Suppress("TooGenericExceptionCaught")
     fun read(section: Section, login: Login): Catalog? = try {
         file(section).inputStream().use { ListReader(it).read(owner(login)) }
     } catch (e: Exception) { // A damaged file can lead to anything, and the provider still has the list.
@@ -75,8 +76,8 @@ private class ListWriter(private val out: DataOutputStream) {
         // Groups and file types come back in many titles, so those are kept once.
         val shared = LinkedHashMap<String, Int>()
         catalog.entries.forEach {
-            shared.getOrPut(it.categoryId) { shared.size }
-            if (it is Video) shared.getOrPut(it.extension) { shared.size }
+            if (it.categoryId !in shared) shared[it.categoryId] = shared.size
+            if (it is Video && it.extension !in shared) shared[it.extension] = shared.size
         }
         out.writeInt(shared.size)
         shared.keys.forEach(::text)

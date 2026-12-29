@@ -35,11 +35,6 @@ import app.iptvcast.convert.QualityCheck
 import app.iptvcast.convert.StreamConverter
 import app.iptvcast.convert.UnsupportedVideo
 import app.iptvcast.convert.Way
-import java.io.File
-import java.io.IOException
-import java.util.Locale
-import kotlin.math.abs
-import kotlin.math.pow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -56,6 +51,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.pow
 
 sealed interface Screen {
     data object LoginForm : Screen
@@ -975,7 +975,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         freshness[section] = fresh
         if (catalogs[section] === list) return
         catalogs[section] = list
-        readyAfter.getOrPut(section) { SystemClock.elapsedRealtime() - bornAt }
+        if (section !in readyAfter) readyAfter[section] = SystemClock.elapsedRealtime() - bornAt
         if (tab == Tab.SEARCH) prepareSearch()
         if (query.isNotBlank()) search(query)
     }

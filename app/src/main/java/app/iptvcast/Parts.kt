@@ -58,10 +58,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import kotlinx.coroutines.delay
 
 /** Opens Google's own dialog to pick or disconnect a Chromecast. */
 val LocalCastDialog = staticCompositionLocalOf<() -> Unit> { {} }
