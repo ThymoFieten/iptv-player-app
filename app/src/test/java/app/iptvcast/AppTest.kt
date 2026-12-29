@@ -1,0 +1,742 @@
+package app.iptvcast
+
+import org.robolectric.Robolectric
+import androidx.test.platform.app.InstrumentationRegistry
+import android.media.session.PlaybackState
+import android.os.Looper
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.AnnotatedString
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.lifecycle.viewModelScope
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
+import java.time.Duration
+import java.util.Base64
+import kotlinx.coroutines.launch
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [35], qualifiers = "w390dp-h844dp")
+class AppTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<MainActivity>()
+
+    private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+    private val lookedUp = java.util.Collections.synchronizedList(mutableListOf<Int>())
+    @Volatile private var movieCount = 10
+    @Volatile private var episodeCount = 2
+    @Volatile private var movieChecks = 0
+    private val address get() = "http://127.0.0.1:${server.address.port}"
+
+    @Before
+    fun startServer() {
+        server.createContext("/player_api.php") { exchange ->
+            val query = exchange.requestURI.rawQuery
+            val body = when {
+                !query.startsWith("username=demo&password=p%40ss%20word") -> """{"user_info":{"auth":0}}"""
+                "get_live_categories" in query -> """[{"category_id":"1","category_name":"News"},{"category_id":2,"category_name":"Sport"},{"category_id":"3","category_name":"Empty"}]"""
+                "get_live_streams" in query -> """[
+                    {"stream_id":101,"name":"Test News HD","category_id":"1","stream_icon":null,"category_ids":[1]},
+                    {"stream_id":"102","name":"Test Sport","category_id":2,"stream_icon":""},
+                    {"stream_id":103,"name":"Second News","category_id":"1"}]"""
+                "get_vod_categories" in query || "get_series_categories" in query -> """[{"category_id":"9","category_name":"Drama"}]"""
+                "get_vod_streams" in query -> """[{"stream_id":7,"name":"Test Movie","category_id":"9","container_extension":"mkv","added":"1700000000"}]"""
+                "get_vod_info&vod_id=7" in query -> """{"info":{"plot":null,"description":"About a test.","releasedate":"2024-05-01","duration_secs":7080,"backdrop_path":[]}}"""
+                "get_series_info&series_id=5" in query -> """{"info":{"plot":"A long story."},"episodes":{
+                    "10":[{"id":"60","episode_num":1,"title":"Test Show S10E01","season":10,"container_extension":"mp4"}],
+                    "2":[{"id":"51","episode_num":1,"title":"Pilot","season":2,"container_extension":"mkv"},
+                         {"id":"52","episode_num":"2","title":"","season":2,"container_extension":"mkv"}]}}"""
+                "get_series" in query -> """[{"series_id":5,"name":"Test Show","category_id":"9","cover":""}]"""
+                "get_short_epg&stream_id=101" in query -> {
+                    val now = System.currentTimeMillis() / 1000
+                    """{"epg_listings":[
+                        {"title":"${base64("Journaal ë")}","description":"","start_timestamp":"${now + 600}","stop_timestamp":"${now + 1200}"},
+                        {"title":"${base64("Weather")}","description":"${base64("Rain")}","start_timestamp":"${now - 600}","stop_timestamp":"${now + 600}"}]}"""
+                }
+                "get_short_epg" in query -> """{"epg_listings":[]}"""
+                else -> """{"user_info":{"auth":1,"status":"Active","max_connections":"1","allowed_output_formats":["m3u8","ts"]}}"""
+            }.toByteArray()
+            exchange.sendResponseHeaders(200, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+        server.createContext("/rich/player_api.php") { exchange ->
+            val query = exchange.requestURI.rawQuery
+            // One provider that puts the details in its lists, each in its own way.
+            val body = when {
+                "_categories" in query -> """[{"category_id":"1","category_name":"All"}]"""
+                "get_vod_streams" in query -> (1..60).joinToString(",", "[", "]") {
+                    """{"stream_id":$it,"name":"Film $it","category_id":"1","genre":"${if (it % 2 == 0) "Western" else "Comedy"}","cast":null,"rating":${if (it == 60) "\"\"" else "7.$it"},"year":"2020"}"""
+                }
+                "get_series" in query -> """[{"series_id":5,"name":"Dust","category_id":"1","genre":"Western / Drama","rating_5based":3.5,"releaseDate":"2021-01-01"},
+                    {"series_id":6,"name":"Giggle","category_id":"1","genre":"Comedy","rating_5based":"3.5"}]"""
+                "get_live_streams" in query -> "[]"
+                else -> """{"user_info":{"auth":1,"status":"Active","max_connections":"1","allowed_output_formats":["ts"]}}"""
+            }.toByteArray()
+            exchange.sendResponseHeaders(200, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+        server.createContext("/bare/player_api.php") { exchange ->
+            val query = exchange.requestURI.rawQuery
+            val id = Regex("vod_id=(\\d+)").find(query)?.groupValues?.get(1)?.toInt()
+            if (id != null) lookedUp += id
+            // This provider only tells the genre of a movie when asked for it.
+            val body = when {
+                id != null -> """{"info":{"genre":"${if (id % 2 == 0) "Western" else "Comedy"}","cast":"Actor $id","director":null}}"""
+                "_categories" in query -> """[{"category_id":"1","category_name":"2024"}]"""
+                "get_vod_streams" in query -> (1..40).joinToString(",", "[", "]") { """{"stream_id":$it,"name":"Film $it","category_id":"1","rating":"7"}""" }
+                "get_series" in query || "get_live_streams" in query -> "[]"
+                else -> """{"user_info":{"auth":1,"status":"Active","max_connections":"1","allowed_output_formats":["ts"]}}"""
+            }.toByteArray()
+            exchange.sendResponseHeaders(200, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+        server.createContext("/growing/player_api.php") { exchange ->
+            val query = exchange.requestURI.rawQuery
+            if ("get_vod_streams" in query) movieChecks++
+            val body = when {
+                "_categories" in query -> """[{"category_id":"1","category_name":"All"}]"""
+                "get_vod_streams" in query -> (1..movieCount).joinToString(",", "[", "]") { """{"stream_id":$it,"name":"Film $it","category_id":"1","added":"${1700000000 + it}"}""" }
+                "get_series_info" in query -> """{"info":{},"episodes":{"1":[${(1..episodeCount).joinToString(",") { """{"id":"$it","episode_num":$it,"title":"Part $it","season":1}""" }}]}}"""
+                "get_series" in query -> """[{"series_id":5,"name":"Dust","category_id":"1","last_modified":"1700000000"}]"""
+                "get_live_streams" in query -> "[]"
+                else -> """{"user_info":{"auth":1,"status":"Active","max_connections":"1","allowed_output_formats":["ts"]}}"""
+            }.toByteArray()
+            exchange.sendResponseHeaders(200, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+        server.createContext("/moved/player_api.php") { exchange ->
+            exchange.responseHeaders.add("Location", "$address/player_api.php?${exchange.requestURI.rawQuery}")
+            exchange.sendResponseHeaders(302, -1)
+            exchange.close()
+        }
+        server.createContext("/html/player_api.php") { exchange ->
+            exchange.sendResponseHeaders(200, 0)
+            exchange.responseBody.use { it.write("<html>".toByteArray()) }
+        }
+        server.createContext("/panel513/player_api.php") { exchange ->
+            exchange.sendResponseHeaders(513, -1)
+            exchange.close()
+        }
+        server.start()
+    }
+
+    @After
+    fun cleanUp() {
+        server.stop(0)
+        compose.runOnUiThread { TvService.stop(compose.activity) }
+    }
+
+    private fun client(path: String = "", password: String = "p@ss word") = Xtream(Login(address + path, "demo", password))
+
+    @Test
+    fun readsAccountAndBuildsStreamUrls() {
+        assertEquals(Account("Active", listOf("m3u8", "ts"), "1"), client("/moved").account())
+        assertEquals("$address/live/demo/p%40ss%20word/101.m3u8", client().url(Video(Kind.LIVE, "101", "", "", null), "m3u8"))
+        assertEquals("$address/movie/demo/p%40ss%20word/7.mkv", client().url(Video(Kind.MOVIE, "7", "", "", null, "mkv"), "mkv"))
+    }
+
+    @Test
+    fun acceptsServerAddressesAsPeopleTypeThem() {
+        assertEquals("http://a.com:8080", Xtream.normalizeServer(" a.com:8080/ "))
+        assertEquals("https://a.com", Xtream.normalizeServer("https://a.com/player_api.php?username=x"))
+    }
+
+    @Test
+    fun errorsNeverContainThePassword() {
+        val failures = listOf(client(password = "secret"), client("/html", "secret"), client("/missing", "secret"), Xtream(Login("127.0.0.1:1", "demo", "secret")))
+        failures.forEach {
+            val error = assertThrows(XtreamException::class.java) { it.account() }
+            assertFalse(error.message!!, "secret" in error.message!!)
+        }
+    }
+
+    @Test
+    fun explainsError513AsAWrongLogin() {
+        val error = assertThrows(XtreamException::class.java) { client("/panel513").account() }
+        assertTrue(error.message!!, "username or password" in error.message!!)
+        compose.field("Password").performTextReplacement("secret")
+        compose.field("Password").assert(shows("••••••"))
+        compose.onNodeWithContentDescription("Show password").performClick()
+        compose.field("Password").assert(shows("secret"))
+    }
+
+    @Test
+    fun readsSeriesInOrderAndTheGuide() {
+        val details = client().seriesDetails(Series("5", "Test Show", "9", null))
+        assertEquals("A long story.", details.plot)
+        assertEquals(listOf("2", "10"), details.seasons.map { it.number })
+        assertEquals(
+            listOf("Test Show S02E01 Pilot", "Test Show S02E02", "Test Show S10E01"),
+            details.seasons.flatMap { it.episodes }.map { it.name },
+        )
+        val guide = client().guide(Video(Kind.LIVE, "101", "", "", null))
+        assertEquals(listOf("Weather" to "Rain", "Journaal ë" to ""), guide.map { it.title to it.description })
+    }
+
+    @Test
+    fun browsesGuideMoviesAndSeries() {
+        logIn()
+        compose.tab("Live")
+        compose.tap("News")
+        compose.waitUntil(10_000) { compose.onAllNodes(hasText("Weather", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        compose.tap("TV guide")
+        compose.waitFor("Journaal ë")
+        compose.onNodeWithText("Journaal ë").performClick()
+        compose.waitFor("Watch channel now")
+        compose.onNodeWithText("Close").performClick()
+
+        compose.tab("Movies")
+        compose.waitFor("Just added")
+        compose.onAllNodes(hasText("Test Movie")).onFirst().performClick()
+        compose.waitFor("About a test.")
+        compose.waitFor("2024, 1 h 58 min")
+        compose.onNodeWithText("Watch on this phone").performClick()
+        val model = (compose.activity.application as App).model
+        assertTrue(model.player.currentMediaItem!!.localConfiguration!!.uri.toString().endsWith("/7.mkv"))
+        compose.onNodeWithContentDescription("Leave full screen").performClick()
+        compose.waitFor("About a test.")
+        compose.onNodeWithContentDescription("Back").performClick()
+
+        compose.tab("Series")
+        compose.waitFor("All groups")
+        compose.onAllNodes(hasText("Test Show")).onFirst().performClick()
+        compose.waitFor("A long story.")
+        compose.runOnIdle { model.watch(model.details["show:5"]!!.seasons[0].episodes[1], model.details["show:5"]!!.seasons.flatMap { it.episodes }) }
+        compose.tap("Next episode")
+        compose.waitFor("Season 10, episode 1")
+        assertTrue(model.player.currentMediaItem!!.localConfiguration!!.uri.path!!.startsWith("/series/"))
+    }
+
+    @Test
+    fun remembersWhatWasWatched() {
+        val show = Series("5", "Test Show", "9", null)
+        val episode = Video(Kind.EPISODE, "51", "Test Show S02E01 Pilot", "", null, "mkv", episode = Episode(show, "2", "1", "Pilot"))
+        val list = listOf(Watched(episode, 60_000, 120_000, next = episode.copy(id = "52")), Watched(Video(Kind.MOVIE, "7", "Test Movie", "9", "http://a/b.jpg", "mkv"), 5, 10, true))
+        assertEquals(list, Watched.listFromJson(Watched.listToJson(list)))
+        assertEquals(emptyList<Watched>(), Watched.listFromJson(""))
+    }
+
+    private fun openTestShow(): Pair<AppModel, List<Video>> {
+        logIn()
+        compose.waitFor("Choose channels")
+        val model = (compose.activity.application as App).model
+        compose.runOnIdle { model.openSeries(Series("5", "Test Show", "9", null)) }
+        compose.waitFor("A long story.")
+        return model to model.details["show:5"]!!.seasons.flatMap { it.episodes }
+    }
+
+    private fun onTv(video: Video, positionMs: Long) = NowOnTv(video.name, false, positionMs, 1_200_000, video.key)
+
+    @Test
+    fun startsTheNextEpisodeOnTheTv() {
+        val (model, episodes) = openTestShow()
+        compose.runOnIdle { model.playOnTv(episodes[0]) }
+        compose.waitUntil(10_000) { model.tvStarting == null } // There is no Chromecast here, so starting fails.
+        compose.runOnIdle {
+            model.tvChanged(onTv(episodes[0], 600_000), false)
+            assertEquals(600_000L, model.positions[episodes[0].key])
+            assertEquals(0.5f, model.watched(episodes[0])!!.fraction)
+            model.tvChanged(onTv(episodes[0], 1_100_000), false)
+            model.tvChanged(null, true)
+        }
+        compose.waitUntil(10_000) { model.tvVideo == episodes[1] }
+        compose.runOnIdle {
+            model.stopTv()
+            assertTrue(model.watched(episodes[0])!!.done)
+            assertFalse(episodes[0].key in model.positions)
+            assertEquals(listOf(episodes[1].key), model.continueWatching.map { it.video.key })
+            // A second report about the same end, or a stop from here, starts nothing.
+            model.tvChanged(null, true)
+            assertEquals(null, model.tvStarting)
+
+            // After a restart it recognises what the TV plays, and still knows what comes next.
+            val restarted = AppModel(model.getApplication())
+            assertTrue(restarted.watched(episodes[0])!!.done)
+            assertEquals(listOf(episodes[1].key), restarted.continueWatching.map { it.video.key })
+            restarted.tvChanged(onTv(episodes[0], 60_000), false)
+            assertEquals(episodes[0].key, restarted.tvVideo?.key)
+            restarted.tvChanged(NowOnTv("Something else", false, 0, 0), false)
+            assertEquals(null, restarted.tvVideo)
+        }
+    }
+
+    @Test
+    fun startsNoEpisodeWhenStoppedOrSwitchedOffOrAtTheEnd() {
+        val (model, episodes) = openTestShow()
+        fun after(video: Video, finished: Boolean): Video? {
+            compose.runOnIdle { model.playOnTv(video) }
+            compose.waitUntil(10_000) { model.tvStarting == null }
+            compose.runOnIdle {
+                model.tvChanged(onTv(video, 600_000), false)
+                model.tvChanged(null, finished)
+            }
+            compose.waitForIdle()
+            return model.tvStarting
+        }
+        assertEquals(null, after(episodes[0], finished = false))
+        assertEquals(null, after(episodes.last(), finished = true))
+        assertTrue(model.continueWatching.isEmpty())
+        compose.onNodeWithText("Play the next episode automatically").performClick()
+        assertEquals(null, after(episodes[0], finished = true))
+        assertFalse(AppModel(model.getApplication()).autoplay)
+    }
+
+    @Test
+    fun learnsWhereTheCreditsStart() {
+        val (model, episodes) = openTestShow()
+        fun play(video: Video) {
+            compose.runOnIdle { model.playOnTv(video) }
+            compose.waitUntil(10_000) { model.tvStarting == null }
+        }
+        // Without knowing the credits it goes on just before the end, so that the TV never becomes empty.
+        play(episodes[0])
+        compose.runOnIdle { model.tvChanged(onTv(episodes[0], 1_190_000), false) }
+        assertEquals(episodes[0], model.tvVideo)
+        compose.runOnIdle { model.tvChanged(onTv(episodes[0], 1_198_500), false) }
+        assertEquals(episodes[1], model.tvVideo)
+        assertTrue(model.watched(episodes[0])!!.done)
+        assertEquals(0L, model.creditsMs(episodes[0]))
+
+        // Going on halfway says nothing about credits. Near the end it does.
+        play(episodes[0])
+        compose.runOnIdle { model.tvChanged(onTv(episodes[0], 600_000), false); model.skipTv(1) }
+        assertEquals(0L, model.creditsMs(episodes[0]))
+        play(episodes[0])
+        compose.runOnIdle { model.tvChanged(onTv(episodes[0], 1_140_000), false); model.skipTv(1) }
+        assertEquals(60_000L, model.creditsMs(episodes[0]))
+
+        // The next time that happens by itself, until switched off.
+        play(episodes[1])
+        compose.runOnIdle { model.tvChanged(onTv(episodes[1], 1_130_000), false) }
+        assertEquals(episodes[1], model.tvVideo)
+        compose.runOnIdle { model.openRemote() }
+        compose.waitFor("Skips the credits, 01:00 before the end.")
+        compose.runOnIdle { model.tvChanged(onTv(episodes[1], 1_141_000), false) }
+        assertEquals(episodes[2], model.tvVideo)
+        compose.runOnIdle { model.tvChanged(onTv(episodes[1], 1_141_000), false) } // Still the old one, just before the switch.
+        assertTrue(model.watched(episodes[1])!!.done)
+        compose.runOnIdle { model.forgetCredits(episodes[1]) }
+        assertEquals(0L, AppModel(model.getApplication()).creditsMs(episodes[1]))
+    }
+
+    @Test
+    fun showsControlsOutsideTheApp() {
+        val (model, episodes) = openTestShow()
+        compose.runOnIdle { model.playOnTv(episodes[0]) }
+        compose.waitUntil(10_000) { model.tvStarting == null }
+        compose.runOnIdle {
+            assertEquals(null, TvService.latest) // It did not start, so there is nothing to control.
+            model.tvChanged(onTv(episodes[0], 600_000), false)
+        }
+        assertEquals("Test Show", TvService.latest!!.title)
+        assertEquals("Season 2, episode 1, on TV", TvService.latest!!.subtitle)
+
+        val running = Robolectric.buildService(TvService::class.java).create().startCommand(0, 1)
+        val service = running.get()
+        val notification = shadowOf(service).lastForegroundNotification
+        assertEquals(listOf("Pause", "Next", "Stop TV"), notification.actions.map { it.title })
+        fun state() = service.state(TvService.latest!!)
+        assertEquals(listOf("Back 30 seconds", "Forward 30 seconds", "Stop TV"), state().customActions.map { it.name })
+        assertEquals(600_000L, state().position)
+
+        compose.runOnIdle { model.tvChanged(onTv(episodes[0], 700_000).copy(paused = true), false) }
+        assertEquals(PlaybackState.STATE_PAUSED, state().state)
+        assertEquals(700_000L, state().position)
+        assertEquals("Resume", shadowOf(service).lastForegroundNotification.actions[0].title)
+
+        assertEquals(PlaybackState.STATE_BUFFERING, service.state(TvService.latest!!.copy(starting = true)).state)
+
+        // The next episode, and a tap on the notification opens the remote.
+        compose.runOnIdle { model.skipTv(1) }
+        assertEquals(episodes[1], model.tvVideo)
+        compose.runOnIdle { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(compose.activity, shadowOf(notification.contentIntent).savedIntent) }
+        assertEquals(Screen.Remote, model.screen)
+        compose.runOnIdle { model.stopTv() }
+        assertEquals(null, TvService.latest)
+        running.destroy()
+    }
+
+    @Test
+    fun startsTheNextEpisodeOnThePhone() {
+        val (model, episodes) = openTestShow()
+        compose.runOnIdle {
+            model.watch(episodes[1], episodes)
+            model.phoneFinished()
+        }
+        compose.waitUntil(10_000) { model.phoneVideo == episodes[2] }
+        assertEquals(episodes[2], (model.screen as Screen.Watch).video)
+        assertTrue(model.watched(episodes[1])!!.done)
+        compose.runOnIdle { model.phoneFinished() }
+        compose.waitForIdle()
+        assertEquals(episodes[2], model.phoneVideo) // The last one.
+    }
+
+    /** For work on other threads that Compose does not know about. */
+    private fun waitIdling(check: () -> Boolean) = compose.waitUntil(10_000) {
+        shadowOf(Looper.getMainLooper()).idle()
+        check()
+    }
+
+    @Test
+    fun watchesADownloadWithoutInternet() {
+        val video = javaClass.getResource("/subtitled.mkv")!!.readBytes()
+        server.createContext("/movie/") { exchange ->
+            val asked = exchange.requestHeaders.getFirst("Range") == "bytes=0-0"
+            if (asked) exchange.responseHeaders.add("Content-Range", "bytes 0-0/${video.size}")
+            exchange.sendResponseHeaders(if (asked) 206 else 200, if (asked) 1 else video.size.toLong())
+            exchange.responseBody.use { it.write(video, 0, if (asked) 1 else video.size) }
+        }
+        logIn()
+        compose.tab("Movies")
+        compose.waitFor("Just added")
+        compose.onAllNodes(hasText("Test Movie")).onFirst().performClick()
+        compose.waitFor("About a test.") // This moves the button.
+        compose.tap("Download")
+        // The size comes before the choice.
+        waitIdling { compose.onAllNodes(hasText("less than 1 MB")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasText("Download"))[1].performClick()
+        val model = (compose.activity.application as App).model
+        val movie = (model.screen as Screen.MovieDetails).movie
+        assertEquals("Waits for Wi-Fi", model.downloads.of(movie)!!.status(model.downloads))
+        compose.runOnIdle { model.viewModelScope.launch { model.downloads.run() } }
+        waitIdling { model.downloads.file(movie) != null }
+        compose.waitFor("Downloaded, less than 1 MB")
+
+        // The TV gets it through this phone, and the phone plays the file.
+        assertTrue(tvAttempts(movie.copy(extension = "mp4"), convertOnly = true).all { it.convert })
+        compose.runOnIdle { model.watchOnPhone(movie, listOf(movie)) }
+        assertEquals("file", model.player.currentMediaItem!!.localConfiguration!!.uri.scheme)
+        compose.runOnIdle { assertFalse(model.downloads.isHeld); model.back() }
+
+        // A stream from the provider does hold up the downloads.
+        compose.runOnIdle { model.watchOnPhone(movie.copy(id = "8"), emptyList()); assertTrue(model.downloads.isHeld); model.back(); assertFalse(model.downloads.isHeld) }
+
+        // Without the provider, the downloads are still there.
+        server.stop(0)
+        val offline = AppModel(model.getApplication())
+        waitIdling { offline.error != null }
+        compose.runOnIdle {
+            assertEquals(Screen.LoginForm, offline.screen)
+            offline.open(Screen.Downloads)
+            offline.watch(movie, offline.downloads.around(movie))
+            assertEquals("file", offline.player.currentMediaItem!!.localConfiguration!!.uri.scheme)
+            assertEquals(null, offline.playError)
+        }
+        compose.runOnIdle { model.open(Screen.Downloads) }
+        compose.waitFor("Only download on Wi-Fi")
+    }
+
+    @Test
+    fun choosesSubtitlesOnTheRemote() {
+        val (model, episodes) = openTestShow()
+        compose.runOnIdle { model.playOnTv(episodes[0]) }
+        compose.waitUntil(10_000) { model.tvStarting == null }
+        compose.runOnIdle { model.tvChanged(onTv(episodes[0], 600_000), false); model.openRemote() }
+        compose.tap("Subtitles and sound")
+        compose.waitFor("Look for languages")
+        compose.onNodeWithText("Done").performClick()
+    }
+
+    @Test
+    fun keepsAdultGroupsOutOfTheNewestList() {
+        val categories = listOf(Category("1", "Drama"), Category("2", "XXX | Adults"), Category("3", "Films 18+"), Category("4", "Young adulthood"))
+        val movies = categories.map { Video(Kind.MOVIE, it.id, it.name, it.id, null, added = 10 - it.id.toLong()) }
+        assertEquals(listOf("Drama", "Young adulthood"), Catalog(categories, movies).newest.map { it.name })
+    }
+
+    @Test
+    fun makesInitialsForChannelsWithoutALogo() {
+        assertEquals("N1", initials("NL┃ NPO 1 HD"))
+        assertEquals("TV", initials("###"))
+    }
+
+    private fun base64(text: String) = Base64.getEncoder().encodeToString(text.toByteArray())
+
+    @Test
+    fun suggestsTitlesAndLearnsFromStars() {
+        logIn("/rich")
+        compose.tab("Movies")
+        compose.waitFor("Highly rated")
+        val model = (compose.activity.application as App).model
+        val movies = model.catalogs[Section.MOVIES]!!.entries
+        compose.runOnIdle { listOf(2, 4).forEach { model.toggleFavourite(movies[it - 1]) } }
+        compose.waitFor("Recommended for you")
+        val picks = model.entries(Section.MOVIES, Group.Recommended).map { it.key.substringAfter(':').toInt() }
+        assertTrue("$picks", picks.take(15).all { it % 2 == 0 } && 2 !in picks && 4 !in picks)
+        assertEquals("Dust", model.entries(Section.SERIES, Group.Recommended).first().name)
+        compose.onNodeWithContentDescription("See all: Recommended for you").performClick()
+        compose.waitUntil(10_000) { model.group(Section.MOVIES) == Group.Recommended }
+        val report = model.report()
+        assertTrue(report, "genre 100%, cast 0%, director 0%, rating 98%, year 100%" in report)
+        assertTrue(report, "Series: 2 (genre 100%, cast 0%, director 0%, rating 100%, year 50%)" in report)
+        compose.runOnIdle { model.logout() }
+        compose.waitUntil(10_000) { model.suggestions.isEmpty() }
+    }
+
+    @Test
+    fun looksUpMoviesWhenTheListHasNoGenres() {
+        logIn("/bare")
+        compose.tab("Movies")
+        compose.waitFor("Highly rated")
+        val model = (compose.activity.application as App).model
+        val movies = model.catalogs[Section.MOVIES]!!.entries
+        assertEquals("a new user costs the provider nothing", emptyList<Int>(), lookedUp.toList())
+        compose.runOnIdle { model.toggleFavourite(movies[1]) }
+        fun picks() = model.entries(Section.MOVIES, Group.Recommended).map { it.key.substringAfter(':').toInt() }
+        compose.waitUntil(30_000) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+            picks().size > 15 && picks().take(15).all { it % 2 == 0 }
+        }
+        assertEquals("the starred movie comes first", 2, lookedUp.first())
+        assertEquals("nothing is asked twice", lookedUp.distinct(), lookedUp.toList())
+        assertTrue(model.report(), "Looked up: ${lookedUp.size} movies, ${lookedUp.size} with details" in model.report())
+        // It is still known after a restart, and forgotten at another provider.
+        val saved = compose.activity.getSharedPreferences("facts", android.content.Context.MODE_PRIVATE)
+        assertEquals(Facts("Western", "Actor 2", ""), Facts.fromText(saved.getString("movie:2", "")!!))
+        compose.runOnIdle { model.login(Login("$address/rich", "demo", "p@ss word")) }
+        compose.waitUntil(10_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            saved.getString("server", "")!!.endsWith("/rich")
+        }
+        assertFalse(saved.contains("movie:2"))
+    }
+
+    @Test
+    fun doesNotLookUpWhileSomethingPlays() {
+        logIn("/bare")
+        compose.tab("Movies")
+        compose.waitFor("Highly rated")
+        val model = (compose.activity.application as App).model
+        val movies = model.catalogs[Section.MOVIES]!!.entries
+        compose.runOnIdle {
+            model.watch(movies[4] as Video, movies)
+            model.toggleFavourite(movies[1])
+        }
+        repeat(20) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+            compose.waitForIdle()
+            Thread.sleep(50)
+        }
+        assertFalse("$lookedUp", 2 in lookedUp)
+    }
+
+    private fun pass(minutes: Long) = repeat(8) {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(minutes * 60 / 8))
+        compose.waitForIdle()
+        Thread.sleep(50)
+    }
+
+    private fun growing(metered: Boolean = false): AppModel {
+        val network = compose.activity.getSystemService(android.net.ConnectivityManager::class.java)
+        shadowOf(network).setActiveNetworkInfo(
+            org.robolectric.shadows.ShadowNetworkInfo.newInstance(
+                android.net.NetworkInfo.DetailedState.CONNECTED,
+                if (metered) android.net.ConnectivityManager.TYPE_MOBILE else android.net.ConnectivityManager.TYPE_WIFI, 0, true, android.net.NetworkInfo.State.CONNECTED,
+            ),
+        )
+        logIn("/growing")
+        val model = (compose.activity.application as App).model
+        compose.waitUntil(10_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Section.entries.all { it in model.catalogs }
+        }
+        return model
+    }
+
+    private fun AppModel.newestMovie() = entries(Section.MOVIES, Group.Newest).first().name
+
+    @Test
+    fun addsNewMoviesByItself() {
+        val model = growing()
+        val before = model.catalogs[Section.MOVIES]!!
+        assertEquals("Film 10", model.newestMovie())
+        movieCount = 12
+        pass(20)
+        assertEquals("a large list is not fetched all the time", 1, movieChecks)
+        pass(15)
+        assertEquals("Film 12", model.newestMovie())
+        val after = model.catalogs[Section.MOVIES]!!
+        assertTrue("titles that did not change are shared", before.entries.indices.all { before.entries[it] === after.entries[it] })
+        assertTrue(model.report(), Regex("New movies: list is \\d+ min old, 1 automatic checks, 2 added").containsMatchIn(model.report()))
+        // Nothing new: the same list stays, so that nothing is drawn or worked out again.
+        pass(35)
+        assertEquals(3, movieChecks)
+        assertTrue(after === model.catalogs[Section.MOVIES])
+        // A provider in trouble does not empty the app.
+        movieCount = 0
+        pass(35)
+        assertEquals("Film 12", model.newestMovie())
+        assertTrue(model.report(), "last check failed" in model.report())
+        assertEquals(null, model.error)
+        movieCount = 13
+        pass(8)
+        assertEquals("Film 13", model.newestMovie())
+    }
+
+    @Test
+    fun looksForNewMoviesWhenTheAppComesBack() {
+        val model = growing()
+        compose.runOnIdle { model.onHidden() }
+        movieCount = 11
+        pass(120)
+        assertEquals("nothing happens in the background", 1, movieChecks)
+        compose.runOnIdle { model.onVisible() }
+        compose.waitUntil(10_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            model.newestMovie() == "Film 11"
+        }
+    }
+
+    @Test
+    fun waitsWithNewMoviesWhileSomethingPlays() {
+        val model = growing()
+        val movies = model.catalogs[Section.MOVIES]!!.entries
+        compose.runOnIdle { model.watch(movies[0] as Video, movies) }
+        pass(60)
+        assertEquals(1, movieChecks)
+        compose.runOnIdle { model.back() }
+        pass(2)
+        assertEquals(2, movieChecks)
+    }
+
+    @Test
+    fun looksLessOftenOnMobileData() {
+        growing(metered = true)
+        pass(120)
+        assertEquals(1, movieChecks)
+        pass(260)
+        assertEquals(2, movieChecks)
+    }
+
+    @Test
+    fun findsNewEpisodesOfAShowThatWasOpenedBefore() {
+        val model = growing()
+        val show = model.catalogs[Section.SERIES]!!.entries.single() as Series
+        fun episodes() = model.details[show.key]?.seasons?.single()?.episodes?.size
+        fun openAndCount(count: Int) {
+            compose.runOnIdle { model.openSeries(show) }
+            compose.waitUntil(10_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                episodes() == count
+            }
+            compose.runOnIdle { model.back() }
+        }
+        openAndCount(2)
+        episodeCount = 3
+        pass(15)
+        openAndCount(3)
+    }
+
+    private fun logIn(path: String = "") {
+        compose.field("Server address").performTextReplacement(address + path)
+        compose.field("Username").performTextReplacement("demo")
+        compose.field("Password").performTextReplacement("p@ss word")
+        compose.onNodeWithText("Connect").performClick()
+    }
+
+    @Test
+    fun crashReportsLeaveOutMessages() {
+        val crash = CrashLog.describe(Thread.currentThread(), IllegalStateException("http://a/secret", RuntimeException("secret")))
+        assertTrue(crash, "java.lang.IllegalStateException" in crash && "java.lang.RuntimeException" in crash && "AppTest" in crash)
+        assertFalse(crash, "secret" in crash)
+    }
+
+    @Test
+    fun keepsResultsForTheReport() {
+        val result = PlayResult("NL┃ \"Test\"", phone = "plays (mkv)")
+        assertEquals(result, PlayResult.fromJson(result.toJson()))
+    }
+
+    @Test
+    fun logsInSearchesAndSwitchesChannels() {
+        logIn()
+        compose.waitFor("Choose channels")
+
+        // Search over all categories, then add a favourite.
+        compose.tab("Search")
+        compose.field("Channels, programmes, movies, series").performTextReplacement("sport test")
+        compose.runOnIdle { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200)) } // The search waits for the next letter.
+        compose.waitFor("Test Sport")
+        compose.onNodeWithText("Test News HD").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Add Test Sport to favourites").performClick()
+        compose.onNodeWithContentDescription("Clear").performClick()
+        compose.tab("Home")
+        compose.waitFor("Test Sport")
+
+        // Star a group. The live tab then starts with it, and leaves out groups without channels.
+        compose.tab("Live")
+        compose.onNodeWithContentDescription("All groups").performClick()
+        compose.waitFor("2 channels")
+        compose.onNodeWithText("Empty").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Add News to the starred groups").performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitFor("News")
+        compose.onNodeWithText("Sport").assertDoesNotExist()
+
+        // Open a channel and go to the next one.
+        compose.tap("News")
+        compose.tap("Test News HD")
+        compose.onNodeWithText("Previous").assertDoesNotExist()
+        compose.onNodeWithText("Next").performClick()
+        compose.waitFor("Previous")
+        compose.onNodeWithText("Next").assertDoesNotExist()
+
+        val model = (compose.activity.application as App).model
+        assertTrue(model.player.currentMediaItem!!.localConfiguration!!.uri.toString().endsWith("/103.m3u8"))
+        assertFalse(model.report(), "127.0.0.1" in model.report() || "p@ss" in model.report())
+
+        // The next start logs in by itself.
+        val restarted = AppModel(model.getApplication())
+        compose.waitUntil(10_000) {
+            shadowOf(Looper.getMainLooper()).idle() // This model is not on screen, so Compose does not wait for it.
+            restarted.screen == Screen.Home
+        }
+        compose.runOnIdle {
+            assertEquals(listOf("Test Sport"), restarted.favourites(Section.LIVE).map { it.name })
+            restarted.logout()
+            assertEquals("", restarted.savedLogin.password)
+        }
+    }
+
+    /** Matches what is on screen; hasText would also match the raw password behind the dots. */
+    private fun shows(text: String) = SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(text))
+
+    private fun ComposeTestRule.field(label: String) =
+        onNode(hasText(label) and hasSetTextAction())
+
+    private fun ComposeTestRule.waitFor(text: String) =
+        waitUntil(10_000) { onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
+
+    private fun ComposeTestRule.tab(name: String) {
+        val tab = hasText(name) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+        waitUntil(10_000) { onAllNodes(tab).fetchSemanticsNodes().isNotEmpty() }
+        onNode(tab).performClick()
+    }
+
+    private fun ComposeTestRule.tap(text: String) {
+        waitFor(text)
+        onNodeWithText(text).performClick()
+    }
+}
