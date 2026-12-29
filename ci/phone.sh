@@ -18,7 +18,7 @@ fail() { echo "FAILED: $*" >&2; shell logcat -d -t 400 '*:W' >&2 || true; exit 1
 start_app() {
     shell logcat -c
     shell am start -W -n "$PACKAGE/app.iptvcast.MainActivity" >/dev/null
-    sleep 15
+    sleep "${SETTLE:-15}" # A crash at the start needs time to happen.
     local pid
     pid=$(shell pidof "$PACKAGE" || true)
     [ -n "$pid" ] || fail "the app stopped after it was opened"
