@@ -82,6 +82,18 @@ class UpdaterTest {
     }
 
     @Test
+    fun looksEveryTimeTheAppIsOpened() {
+        latest = release(19)
+        val updater = Updater(app, source, 19)
+        updater.check()
+        waitFor { updater.message.orEmpty().startsWith("You have the newest") }
+        latest = release(20)
+        updater.onVisible()
+        waitFor { updater.offer?.code == 20 }
+        assertNull("Still says that this is the newest", updater.message)
+    }
+
+    @Test
     fun saysWhenThePageCannotBeReached() {
         for (text in listOf("", "<html>")) {
             latest = text

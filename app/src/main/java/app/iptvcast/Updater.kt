@@ -31,7 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
-import androidx.core.content.edit
 import androidx.core.net.toUri
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -69,7 +68,6 @@ data class Release(val code: Int, val name: String, val apk: String, val sha256:
  * Android refuses a file that is not signed with the key of this version. The state is for the main thread.
  */
 class Updater(private val context: Context, private val source: String = BuildConfig.UPDATE_SOURCE, private val current: Int = BuildConfig.VERSION_CODE) {
-    private val prefs = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
     private val scope: CoroutineScope = MainScope()
     private val folder = File(context.cacheDir, "update")
     private val turn = Mutex()
@@ -92,11 +90,12 @@ class Updater(private val context: Context, private val source: String = BuildCo
     /** The app under its first name only hands over what it remembers. */
     private val retired = context.packageName == Handover.FIRST_NAME
 
+    /** Every time the app comes to the front. Being offline is not worth a message, because nobody asked. */
     fun onVisible() {
         visible = true
         if (retired) return check()
         schedule()
-        if (System.currentTimeMillis() - prefs.getLong("checked", 0) > CHECK_EVERY_MS || prefs.getInt("offered", 0) > current) scope.launch { runCatchingIo { look() } }
+        scope.launch { runCatchingIo { look() } }
     }
 
     fun onHidden() {
@@ -115,9 +114,11 @@ class Updater(private val context: Context, private val source: String = BuildCo
 
     private suspend fun look(): Release? {
         val latest = withContext(Dispatchers.IO) { Release.read(connect(source).use { it.inputStream.bufferedReader().readText() }, source) }
-        prefs.edit { putLong("checked", System.currentTimeMillis()).putInt("offered", latest.code) }
-        offer = latest.takeIf { it.code > current }
-        return offer
+        val newer = latest.takeIf { it.code > current }
+        // An older answer, such as "You have the newest version", is no longer true then.
+        if (newer != null && newer != offer) message = null
+        offer = newer
+        return newer
     }
 
     /** After a tap on "Check for updates". */
@@ -280,10 +281,6 @@ class Updater(private val context: Context, private val source: String = BuildCo
             PackageInstaller.STATUS_FAILURE_STORAGE -> message = "There is not enough room on this phone for the update."
             else -> message = "Android did not install the update (reason $status)."
         }
-    }
-
-    companion object {
-        private const val CHECK_EVERY_MS = 6 * 3_600_000L
     }
 }
 
