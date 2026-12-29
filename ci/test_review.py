@@ -30,6 +30,11 @@ class ReviewTest(unittest.TestCase):
         self.assertLess(text.index("big"), text.index("small"))
         self.assertIn("disproved 1 other finding.", text)
 
+    def test_says_how_a_reviewer_ended(self):
+        log = [{"type": "system"}, {"type": "result", "subtype": "success", "is_error": True, "result": "Not logged in"}]
+        self.assertEqual("Not logged in", review.ending(log)["result"])
+        self.assertIsNone(review.ending([])["result"])
+
 
 if __name__ == "__main__":
     unittest.main()

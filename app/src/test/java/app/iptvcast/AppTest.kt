@@ -38,6 +38,9 @@ import java.net.InetSocketAddress
 import java.time.Duration
 import java.util.Base64
 
+/** Only how long a test waits before it gives up. The computers of GitHub can be slow. */
+private const val PATIENCE_MS = 60_000L
+
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35], qualifiers = "w390dp-h844dp")
 class AppTest {
@@ -203,7 +206,7 @@ class AppTest {
         logIn()
         compose.tab("Live")
         compose.tap("News")
-        compose.waitUntil(10_000) { compose.onAllNodes(hasText("Weather", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(PATIENCE_MS) { compose.onAllNodes(hasText("Weather", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         compose.tap("TV guide")
         compose.waitFor("Journaal ë")
         compose.onNodeWithText("Journaal ë").performClick()
@@ -256,7 +259,7 @@ class AppTest {
     fun startsTheNextEpisodeOnTheTv() {
         val (model, episodes) = openTestShow()
         compose.runOnIdle { model.playOnTv(episodes[0]) }
-        compose.waitUntil(10_000) { model.tvStarting == null } // There is no Chromecast here, so starting fails.
+        compose.waitUntil(PATIENCE_MS) { model.tvStarting == null } // There is no Chromecast here, so starting fails.
         compose.runOnIdle {
             model.tvChanged(onTv(episodes[0], 600_000), false)
             assertEquals(600_000L, model.positions[episodes[0].key])
@@ -264,7 +267,7 @@ class AppTest {
             model.tvChanged(onTv(episodes[0], 1_100_000), false)
             model.tvChanged(null, true)
         }
-        compose.waitUntil(10_000) { model.tvVideo == episodes[1] }
+        compose.waitUntil(PATIENCE_MS) { model.tvVideo == episodes[1] }
         compose.runOnIdle {
             model.stopTv()
             assertTrue(model.watched(episodes[0])!!.done)
@@ -290,7 +293,7 @@ class AppTest {
         val (model, episodes) = openTestShow()
         fun after(video: Video, finished: Boolean): Video? {
             compose.runOnIdle { model.playOnTv(video) }
-            compose.waitUntil(10_000) { model.tvStarting == null }
+            compose.waitUntil(PATIENCE_MS) { model.tvStarting == null }
             compose.runOnIdle {
                 model.tvChanged(onTv(video, 600_000), false)
                 model.tvChanged(null, finished)
@@ -311,7 +314,7 @@ class AppTest {
         val (model, episodes) = openTestShow()
         fun play(video: Video) {
             compose.runOnIdle { model.playOnTv(video) }
-            compose.waitUntil(10_000) { model.tvStarting == null }
+            compose.waitUntil(PATIENCE_MS) { model.tvStarting == null }
         }
         // Without knowing the credits it goes on just before the end, so that the TV never becomes empty.
         play(episodes[0])
@@ -348,7 +351,7 @@ class AppTest {
     fun showsControlsOutsideTheApp() {
         val (model, episodes) = openTestShow()
         compose.runOnIdle { model.playOnTv(episodes[0]) }
-        compose.waitUntil(10_000) { model.tvStarting == null }
+        compose.waitUntil(PATIENCE_MS) { model.tvStarting == null }
         compose.runOnIdle {
             assertEquals(null, TvService.latest) // It did not start, so there is nothing to control.
             model.tvChanged(onTv(episodes[0], 600_000), false)
@@ -388,7 +391,7 @@ class AppTest {
             model.watch(episodes[1], episodes)
             model.phoneFinished()
         }
-        compose.waitUntil(10_000) { model.phoneVideo == episodes[2] }
+        compose.waitUntil(PATIENCE_MS) { model.phoneVideo == episodes[2] }
         assertEquals(episodes[2], (model.screen as Screen.Watch).video)
         assertTrue(model.watched(episodes[1])!!.done)
         compose.runOnIdle { model.phoneFinished() }
@@ -397,7 +400,7 @@ class AppTest {
     }
 
     /** For work on other threads that Compose does not know about. */
-    private fun waitIdling(check: () -> Boolean) = compose.waitUntil(10_000) {
+    private fun waitIdling(check: () -> Boolean) = compose.waitUntil(PATIENCE_MS) {
         shadowOf(Looper.getMainLooper()).idle()
         check()
     }
@@ -457,7 +460,7 @@ class AppTest {
     fun choosesSubtitlesOnTheRemote() {
         val (model, episodes) = openTestShow()
         compose.runOnIdle { model.playOnTv(episodes[0]) }
-        compose.waitUntil(10_000) { model.tvStarting == null }
+        compose.waitUntil(PATIENCE_MS) { model.tvStarting == null }
         compose.runOnIdle { model.tvChanged(onTv(episodes[0], 600_000), false); model.openRemote() }
         compose.tap("Subtitles and sound")
         compose.waitFor("Look for languages")
@@ -492,12 +495,12 @@ class AppTest {
         assertTrue("$picks", picks.take(15).all { it % 2 == 0 } && 2 !in picks && 4 !in picks)
         assertEquals("Dust", model.entries(Section.SERIES, Group.Recommended).first().name)
         compose.onNodeWithContentDescription("See all: Recommended for you").performClick()
-        compose.waitUntil(10_000) { model.group(Section.MOVIES) == Group.Recommended }
+        compose.waitUntil(PATIENCE_MS) { model.group(Section.MOVIES) == Group.Recommended }
         val report = model.report()
         assertTrue(report, "genre 100%, cast 0%, director 0%, rating 98%, year 100%" in report)
         assertTrue(report, "Series: 2 (genre 100%, cast 0%, director 0%, rating 100%, year 50%)" in report)
         compose.runOnIdle { model.logout() }
-        compose.waitUntil(10_000) { model.suggestions.isEmpty() }
+        compose.waitUntil(PATIENCE_MS) { model.suggestions.isEmpty() }
     }
 
     @Test
@@ -510,7 +513,7 @@ class AppTest {
         assertEquals("a new user costs the provider nothing", emptyList<Int>(), lookedUp.toList())
         compose.runOnIdle { model.toggleFavourite(movies[1]) }
         fun picks() = model.entries(Section.MOVIES, Group.Recommended).map { it.key.substringAfter(':').toInt() }
-        compose.waitUntil(30_000) {
+        compose.waitUntil(PATIENCE_MS) {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
             picks().size > 15 && picks().take(15).all { it % 2 == 0 }
         }
@@ -521,7 +524,7 @@ class AppTest {
         val saved = compose.activity.getSharedPreferences("facts", android.content.Context.MODE_PRIVATE)
         assertEquals(Facts("Western", "Actor 2", ""), Facts.fromText(saved.getString("movie:2", "")!!))
         compose.runOnIdle { model.login(Login("$address/rich", "demo", "p@ss word")) }
-        compose.waitUntil(10_000) {
+        compose.waitUntil(PATIENCE_MS) {
             shadowOf(Looper.getMainLooper()).idle()
             saved.getString("server", "")!!.endsWith("/rich")
         }
@@ -541,16 +544,31 @@ class AppTest {
         }
         repeat(20) {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
-            compose.waitForIdle()
-            Thread.sleep(50)
+            finishWork()
         }
         assertFalse("$lookedUp", 2 in lookedUp)
     }
 
+    /** Moves the clock of the app. What the app fetches takes real time, so the clock waits for that at every step. */
     private fun pass(minutes: Long) = repeat(8) {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(minutes * 60 / 8))
+        finishWork()
+    }
+
+    /** Waits until nothing happens on other threads any more. */
+    private fun finishWork() {
+        var quiet = 0
+        compose.waitUntil(PATIENCE_MS) {
+            shadowOf(Looper.getMainLooper()).idle()
+            quiet = if (isWorking()) 0 else quiet + 1
+            quiet == 5
+        }
         compose.waitForIdle()
-        Thread.sleep(50)
+    }
+
+    /** Coroutine threads without work are parked. */
+    private fun isWorking() = Thread.getAllStackTraces().any { (thread, stack) ->
+        thread.name.startsWith("DefaultDispatcher-worker") && stack.isNotEmpty() && stack.none { it.methodName == "tryPark" }
     }
 
     private fun growing(metered: Boolean = false): AppModel {
@@ -563,7 +581,7 @@ class AppTest {
         )
         logIn("/growing")
         val model = (compose.activity.application as App).model
-        compose.waitUntil(10_000) {
+        compose.waitUntil(PATIENCE_MS) {
             shadowOf(Looper.getMainLooper()).idle()
             Section.entries.all { it in model.catalogs }
         }
@@ -639,7 +657,7 @@ class AppTest {
         pass(120)
         assertEquals("nothing happens in the background", 1, movieChecks)
         compose.runOnIdle { model.onVisible() }
-        compose.waitUntil(10_000) {
+        compose.waitUntil(PATIENCE_MS) {
             shadowOf(Looper.getMainLooper()).idle()
             model.newestMovie() == "Film 11"
         }
@@ -673,7 +691,7 @@ class AppTest {
         fun episodes() = model.details[show.key]?.seasons?.single()?.episodes?.size
         fun openAndCount(count: Int) {
             compose.runOnIdle { model.openSeries(show) }
-            compose.waitUntil(10_000) {
+            compose.waitUntil(PATIENCE_MS) {
                 shadowOf(Looper.getMainLooper()).idle()
                 episodes() == count
             }
@@ -745,7 +763,7 @@ class AppTest {
 
         // The next start logs in by itself.
         val restarted = AppModel(model.getApplication())
-        compose.waitUntil(10_000) {
+        compose.waitUntil(PATIENCE_MS) {
             shadowOf(Looper.getMainLooper()).idle() // This model is not on screen, so Compose does not wait for it.
             restarted.screen == Screen.Home
         }
@@ -763,11 +781,11 @@ class AppTest {
         onNode(hasText(label) and hasSetTextAction())
 
     private fun ComposeTestRule.waitFor(text: String) =
-        waitUntil(10_000) { onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
+        waitUntil(PATIENCE_MS) { onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
 
     private fun ComposeTestRule.tab(name: String) {
         val tab = hasText(name) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
-        waitUntil(10_000) { onAllNodes(tab).fetchSemanticsNodes().isNotEmpty() }
+        waitUntil(PATIENCE_MS) { onAllNodes(tab).fetchSemanticsNodes().isNotEmpty() }
         onNode(tab).performClick()
     }
 

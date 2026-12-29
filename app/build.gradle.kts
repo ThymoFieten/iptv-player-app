@@ -49,7 +49,10 @@ android {
     testOptions.unitTests {
         isIncludeAndroidResources = true
         // The log on GitHub has to tell what went wrong.
-        all { it.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+        all {
+            it.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+            it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2/")
+        }
     }
     lint {
         warningsAsErrors = true
