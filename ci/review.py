@@ -1,6 +1,6 @@
 """Prepares the review by Claude and decides what it means.
 
-  review.py prepare   writes what the reviewer needs to review/ and the model to $GITHUB_OUTPUT
+  review.py prepare   writes what the reviewer needs to review/
   review.py doubts    writes the blocking problems of $FIRST to review/doubts.json for a second opinion
   review.py report    writes review/comment.md, and fails if a problem still blocks after $SECOND
 """
@@ -10,9 +10,6 @@ import subprocess
 import sys
 
 FOLDER = "review"
-# A mistake here can cut phones off, leak a login, or disarm the checks. These get the strongest model.
-SENSITIVE = (".github/", "ci/", "config/", "REVIEW.md", "CLAUDE.md", "app/build.gradle.kts", "app/src/main/AndroidManifest.xml",
-             *(f"app/src/main/java/app/iptvcast/{n}.kt" for n in ("Updater", "Handover", "Xtream", "ListStore", "Feedback", "CrashLog")))
 MARK = "**Review**"
 
 
@@ -24,10 +21,6 @@ def write(name, text):
     os.makedirs(FOLDER, exist_ok=True)
     with open(os.path.join(FOLDER, name), "w") as file:
         file.write(text)
-
-
-def model(files):
-    return "claude-opus-5-6" if any(f.startswith(SENSITIVE) for f in files) else "claude-sonnet-5-6"
 
 
 def last_review(comments):
@@ -70,7 +63,6 @@ def comment(first, problems, dropped):
 
 def prepare():
     base = os.environ["BASE"]
-    files = run("git", "diff", "--name-only", f"{base}...HEAD").splitlines()
     write("change.diff", run("git", "diff", f"{base}...HEAD", "--", ".", ":!config/detekt-baseline.xml"))
     write("intent.md", f"# {os.environ['TITLE']}\n\n{os.environ['BODY']}\n")
     comments = json.loads(run("gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{os.environ['PULL']}/comments?per_page=100"))
@@ -78,8 +70,6 @@ def prepare():
     # The rules come from main, so that a change cannot relax the rules it is judged by.
     known = subprocess.run(["git", "show", f"{base}:REVIEW.md"], text=True, capture_output=True)
     write("rules.md", known.stdout if known.returncode == 0 else open("REVIEW.md").read())
-    with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-        out.write(f"model={model(files)}\n")
 
 
 def second_opinion():

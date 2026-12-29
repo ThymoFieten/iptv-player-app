@@ -8,10 +8,6 @@ def problem(blocks, text="p"):
 
 
 class ReviewTest(unittest.TestCase):
-    def test_sensitive_files_get_the_strongest_model(self):
-        self.assertIn("opus", review.model(["README.md", "app/src/main/java/app/iptvcast/Updater.kt"]))
-        self.assertIn("sonnet", review.model(["app/src/main/java/app/iptvcast/Parts.kt"]))
-
     def test_a_block_stays_unless_it_is_disproved_with_a_reason(self):
         first = {"summary": "s", "problems": [problem(True, "a"), problem(False, "b"), problem(True, "c")]}
         self.assertEqual((first["problems"], 0), review.decide(first, None))
