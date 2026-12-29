@@ -10,6 +10,10 @@ on:
       again:
         description: Earlier version to bring back, such as v0.23. Empty releases main.
         default: ""
+      approved:
+        description: Release although the checks themselves changed since the last version. Only on the owner's word.
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -40,6 +44,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           AGAIN: ${{ inputs.again }}
+          APPROVED: ${{ inputs.approved }}
         run: python3 -I ci/release.py plan
       - name: Take the earlier version
         if: inputs.again && steps.plan.outputs.release == 'true'

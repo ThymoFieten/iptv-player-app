@@ -19,11 +19,12 @@ Home, live TV with a guide grid, movies, series and search over everything, with
 
 ## From a change to the phones
 
-1. A pull request starts three checks. **Code**: keys left in the code, style, Android lint, unit tests. **Phone**: the app starts on an emulator and updates itself to a newer build. **Review**: Claude looks for what code cannot check (`REVIEW.md`).
+1. A pull request starts three checks. **Code**: keys left in the code, style, Android lint, unit tests. **Phone**: the app starts on an emulator and updates itself to a newer build. **Review**: Claude looks for what code cannot check (`REVIEW.md`, always the version on main), and a second Claude tries to disprove what would block (`ci/review.py`).
 2. After the merge, **Release** repeats Code and Phone on main. If something changed that reaches the phones and all of it passed the review, it signs a version with the next number, installs it over the published one on an emulator, and publishes it (`ci/release.py`).
 3. Phones install it by themselves within about a day.
 
 - Stop releases: [Release](../../actions/workflows/release.yml) > "..." > Disable workflow. The other checks go on.
+- If the checks themselves changed (`.github/`, `ci/`, `config/`, `REVIEW.md`), the next release waits until the owner agrees: the same page > Run workflow > tick "approved".
 - Bring back an earlier version: the same page > Run workflow, with its name (such as `v0.23`). Take the bad change out of main as well, or the next release brings it back.
 - Keys: the environment `release` holds `SIGNING_KEY` (the keystore in base64) and `PUBLISH_TOKEN` (may write to the repository iptv-player), and only opens for main. `CLAUDE_CODE_OAUTH_TOKEN` (the review) is an ordinary secret. The last two expire after a year (December 2027).
 - This repository is public. Never put a key, a login, or the name of a provider or tester in code, tests, commits or pull requests.

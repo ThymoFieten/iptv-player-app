@@ -19,6 +19,8 @@ LATEST = f"https://raw.githubusercontent.com/{PAGE}/main/latest.json"
 PACKAGE = "app.iptvplayer.cast"
 # Only changes to these reach a phone.
 APP = ("app/src/main/", "app/build.gradle.kts", "app/proguard-rules.pro", "build.gradle.kts", "settings.gradle.kts", "gradle.properties", "gradle/")
+# These decide what may be released, so a change to them waits for a person: Actions > Release > Run workflow.
+GUARDS = (".github/", "ci/", "config/", "REVIEW.md")
 REVIEW = "Review"  # The name of the job in review.yml.
 
 
@@ -32,6 +34,10 @@ def github(path):
 
 def reaches_phones(files):
     return any(f.startswith(APP) for f in files)
+
+
+def guards_changed(files):
+    return [f for f in files if f.startswith(GUARDS)]
 
 
 def next_version(latest):
@@ -80,7 +86,10 @@ def plan():
         run("git", "rev-parse", "--verify", f"refs/tags/{again}")
         release = True
     else:
-        release = reaches_phones(run("git", "diff", "--name-only", last, "HEAD").splitlines())
+        files = run("git", "diff", "--name-only", last, "HEAD").splitlines()
+        release = reaches_phones(files)
+        if release and guards_changed(files) and os.environ.get("APPROVED") != "true":
+            raise SystemExit("Not released: the checks themselves changed, so a person has to start this release. " + ", ".join(guards_changed(files)))
         if release:
             repo = os.environ["GITHUB_REPOSITORY"]
             commits = run("git", "rev-list", "--first-parent", f"{last}..HEAD").split()

@@ -24,7 +24,7 @@ jobs:
         run: |
           go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           shellcheck ci/*.sh
-          cd ci && python3 -m unittest -v test_release
+          cd ci && python3 -m unittest -v test_release test_review
       - &java
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:

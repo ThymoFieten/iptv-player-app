@@ -8,6 +8,9 @@ class ReleaseTest(unittest.TestCase):
         self.assertFalse(release.reaches_phones(["README.md", ".github/workflows/checks.yml", "app/src/test/java/A.kt"]))
         self.assertTrue(release.reaches_phones(["README.md", "app/src/main/AndroidManifest.xml"]))
 
+    def test_changed_checks_are_noticed(self):
+        self.assertEqual(["ci/release.py", "REVIEW.md"], release.guards_changed(["ci/release.py", "REVIEW.md", "app/src/main/java/A.kt"]))
+
     def test_version_goes_up(self):
         self.assertEqual((23, "0.23"), release.next_version({"code": 22, "name": "0.22"}))
         self.assertEqual((100, "0.100"), release.next_version({"code": 99}))
