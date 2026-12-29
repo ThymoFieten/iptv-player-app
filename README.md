@@ -25,6 +25,7 @@ Home, live TV with a guide grid, movies, series and search over everything, with
 
 - Stop releases: [Release](../../actions/workflows/release.yml) > "..." > Disable workflow. The other checks go on.
 - If the checks themselves changed (`.github/`, `ci/`, `config/`, `REVIEW.md`), the next release waits until the owner agrees: the same page > Run workflow > tick "approved".
-- Bring back an earlier version: the same page > Run workflow, with its name (such as `v0.23`). Take the bad change out of main as well, or the next release brings it back.
+- Bring back an earlier version: the same page > Run workflow, with its name (such as `v0.24`, the first that can come back). Take the bad change out of main as well, or the next release brings it back.
+- A commit on main without a passed review stops every later release. That takes switching off the rule that protects main. To recover, read those commits, and then set `commit` in `latest.json` on the download page to the last of them.
 - Keys: the environment `release` holds `SIGNING_KEY` (the keystore in base64) and `PUBLISH_TOKEN` (may write to the repository iptv-player), and only opens for main. `CLAUDE_CODE_OAUTH_TOKEN` (the review) is an ordinary secret. The last two expire after a year (December 2027).
 - This repository is public. Never put a key, a login, or the name of a provider or tester in code, tests, commits or pull requests.
