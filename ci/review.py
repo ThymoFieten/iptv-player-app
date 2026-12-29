@@ -2,6 +2,7 @@
 
   review.py prepare   writes what the reviewer needs to review/
   review.py doubts    writes the blocking problems of $FIRST to review/doubts.json for a second opinion
+  review.py explain   says in the log how a reviewer that gave no answer ended
   review.py report    writes review/comment.md, and fails if a problem still blocks after $SECOND
 """
 import json
@@ -72,6 +73,17 @@ def prepare():
     write("rules.md", known.stdout if known.returncode == 0 else open("REVIEW.md").read())
 
 
+def ending(log):
+    """How Claude ended, from the log of the action. Not the whole log, because that is long."""
+    last = next((e for e in reversed(log) if e.get("type") == "result"), {})
+    return {key: last.get(key) for key in ("subtype", "is_error", "api_error_status", "num_turns", "result", "errors", "permission_denials")}
+
+
+def explain():
+    with open(os.path.join(os.environ["RUNNER_TEMP"], "claude-execution-output.json")) as file:
+        print(json.dumps(ending(json.load(file)), indent=1)[:4000])
+
+
 def second_opinion():
     first = read(os.environ["FIRST"])
     if first is None:
@@ -94,4 +106,4 @@ def report():
 
 
 if __name__ == "__main__":
-    {"prepare": prepare, "doubts": second_opinion, "report": report}[sys.argv[1]]()
+    {"prepare": prepare, "doubts": second_opinion, "explain": explain, "report": report}[sys.argv[1]]()
