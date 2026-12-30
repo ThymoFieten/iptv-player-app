@@ -423,7 +423,16 @@ class AppTest {
         compose.waitForIdle()
         assertFalse(model.player.playWhenReady)
         assertFalse(model.floating.plays)
+        // Locking and unlocking the phone does not start a paused video.
+        compose.runOnIdle { model.onHidden(); assertEquals(null, model.phoneVideo); model.onVisible() }
+        compose.waitForIdle()
+        assertEquals(episodes[1], model.phoneVideo)
+        assertFalse(model.player.playWhenReady)
         compose.runOnIdle { model.togglePhone() }
+        compose.waitForIdle()
+        assertTrue(model.floating.plays)
+        // One that plays does go on.
+        compose.runOnIdle { model.onHidden(); model.onVisible() }
         compose.waitForIdle()
         assertTrue(model.floating.plays)
         // The next episode goes on in the window.
@@ -447,9 +456,21 @@ class AppTest {
 
         compose.runOnIdle { model.inSmallWindow = false }
         compose.onNodeWithContentDescription("Pause").assertExists()
+        // An episode at its end does not start again either.
+        finish(model, episodes[2])
+        compose.runOnIdle { model.inSmallWindow = true; model.onHidden(); model.onVisible(); assertEquals(null, model.phoneVideo); model.inSmallWindow = false }
+        compose.onNodeWithContentDescription("Play").performClick()
+        compose.waitForIdle()
+        assertEquals(episodes[2], model.phoneVideo)
         // What goes to the TV does not float.
         compose.runOnIdle { model.playOnTv(episodes[1]); model.openRemote() }
         assertFalse(model.floating.wanted)
+    }
+
+    /** An empty list of videos is at its end at once. */
+    private fun finish(model: AppModel, video: Video) {
+        compose.runOnIdle { model.playOnPhone(video); model.player.clearMediaItems() }
+        waitIdling { model.player.playbackState == androidx.media3.common.Player.STATE_ENDED }
     }
 
     /** For work on other threads that Compose does not know about. */

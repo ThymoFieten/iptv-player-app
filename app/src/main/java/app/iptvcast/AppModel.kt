@@ -208,6 +208,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private var tvJob: Job? = null
     private var phoneRetry: Job? = null
     private var pausedVideo: Video? = null
+    private var stayPaused = false
     private var phoneAttempt = 0
     private var phoneHasPlayed = false
 
@@ -1360,10 +1361,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun seekTv(positionMs: Long) = caster.seekTo(positionMs)
 
-    /** Leaving the app frees the provider's stream. Coming back starts the video again. */
+    /**
+     * Leaving the app frees the provider's stream. Coming back starts the video again.
+     * The small window also comes back by itself, when the phone is unlocked. Then nothing should start that was not playing.
+     */
     fun onHidden() {
         visible = false
-        pausedVideo = phoneVideo
+        stayPaused = inSmallWindow && !floating.plays
+        pausedVideo = phoneVideo?.takeUnless { stayPaused && player.playbackState == Player.STATE_ENDED }
         stopPhone()
     }
 
@@ -1372,7 +1377,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         // It may have started without internet.
         if (api != null) checkAccount() else if (savedLogin.password.isNotEmpty()) login(savedLogin)
         downloads.schedule()
-        pausedVideo?.let { if (castDevice == null) playOnPhone(it) }
+        pausedVideo?.let {
+            if (castDevice == null) {
+                playOnPhone(it)
+                if (stayPaused) player.pause()
+            }
+        }
         pausedVideo = null
     }
 

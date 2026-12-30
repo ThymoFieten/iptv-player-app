@@ -211,7 +211,8 @@ fun FullScreenVideo(model: AppModel, screen: Screen.Watch) {
                 } else {
                     VideoButton(null, "Back 30 seconds", 60.dp, touched { player.seekTo((state.positionMs - 30_000).coerceAtLeast(0)) }, "-30")
                 }
-                VideoButton(if (state.paused || failed) Icons.play else Icons.pause, if (state.paused || failed) "Play" else "Pause", 80.dp, touched {
+                val stopped = state.paused || failed || model.phoneVideo == null
+                VideoButton(if (stopped) Icons.play else Icons.pause, if (stopped) "Play" else "Pause", 80.dp, touched {
                     if (failed || model.phoneVideo == null) model.playOnPhone(video) else player.playWhenReady = state.paused
                 })
                 if (video.isLive) {
