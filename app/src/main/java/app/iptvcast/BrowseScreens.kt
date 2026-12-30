@@ -140,6 +140,7 @@ private fun HomeMenu(model: AppModel) {
         RoundButton(Icons.more, "Menu", { open = true })
         DropdownMenu(open, { open = false }) {
             DropdownMenuItem({ Text("Reload lists") }, onClick = { open = false; model.reload() })
+            DropdownMenuItem({ Text("Languages") }, onClick = { open = false; model.open(Screen.Languages) })
             DropdownMenuItem({ Text("Downloads") }, onClick = { open = false; model.open(Screen.Downloads) })
             DropdownMenuItem({ Text("Report a problem or idea") }, onClick = { open = false; model.open(Screen.Feedback(model.error ?: model.playError)) })
             DropdownMenuItem({ Text("Playback report") }, onClick = { open = false; model.open(Screen.Report) })
@@ -240,6 +241,7 @@ fun GroupsScreen(model: AppModel, section: Section) = Column(Modifier.fillMaxSiz
         "Starred groups come first in ${section.title}, so you can skip the ones you never watch.",
         Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp), Ink.muted, style = Type.small,
     )
+    HiddenNote(model, listOf(section))
     val catalog = model.catalogs[section] ?: return@Column
     val unit = if (section == Section.LIVE) "channels" else section.title.lowercase()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding) {
@@ -447,7 +449,10 @@ fun SearchTab(model: AppModel) {
     val missing = Section.entries.filter { it !in model.catalogs }
     if (missing.any(model::isLoading)) Note("Still loading ${missing.joinToString(" and ") { it.title.replaceFirstChar(Char::lowercase) }}…")
     val found = model.found ?: return
-    if (found.isEmpty) Note("Nothing matches “${model.query.trim()}”.")
+    if (found.isEmpty) {
+        Note("Nothing matches “${model.query.trim()}”.")
+        HiddenNote(model, Section.entries)
+    }
     val now = currentSeconds()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 20.dp)) {
         if (found.channels.isNotEmpty()) {
