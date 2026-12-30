@@ -399,6 +399,88 @@ class AppTest {
         assertEquals(episodes[2], model.phoneVideo) // The last one.
     }
 
+    @Test
+    fun goesOnInASmallWindow() {
+        // The provider does not answer until it sends something that is not a video.
+        var broken = false
+        server.createContext("/series/") { exchange ->
+            if (!broken) return@createContext
+            exchange.sendResponseHeaders(200, 0)
+            exchange.responseBody.use { it.write("<html>".toByteArray()) }
+        }
+        val (model, episodes) = openTestShow()
+        compose.runOnIdle {
+            assertFalse(model.floating.wanted) // Nothing plays yet.
+            model.watchOnPhone(episodes[1], episodes)
+        }
+        compose.waitForIdle()
+        assertTrue(model.floating.wanted)
+        compose.onNodeWithContentDescription("Pause").assertExists()
+
+        compose.runOnIdle { model.inSmallWindow = true }
+        compose.onNodeWithContentDescription("Pause").assertDoesNotExist()
+        compose.runOnIdle { model.togglePhone() }
+        compose.waitForIdle()
+        assertFalse(model.player.playWhenReady)
+        assertFalse(model.floating.plays)
+        // Locking and unlocking the phone does not start a paused video.
+        compose.runOnIdle { model.onHidden(); assertEquals(null, model.phoneVideo); model.onVisible() }
+        compose.waitForIdle()
+        assertEquals(episodes[1], model.phoneVideo)
+        assertFalse(model.player.playWhenReady)
+        // Not at the second attempt either.
+        broken = true
+        compose.runOnIdle { model.onHidden(); model.onVisible() }
+        waitForFailure(model)
+        assertFalse(model.player.playWhenReady)
+        broken = false
+        compose.runOnIdle { model.togglePhone() }
+        compose.waitForIdle()
+        assertTrue(model.floating.plays)
+        // One that plays does go on.
+        compose.runOnIdle { model.onHidden(); model.onVisible() }
+        compose.waitForIdle()
+        assertTrue(model.floating.plays)
+        // The next episode goes on in the window.
+        compose.runOnIdle { model.phoneFinished() }
+        compose.waitUntil(PATIENCE_MS) { model.phoneVideo == episodes[2] }
+        compose.waitForIdle()
+        assertTrue(model.floating.wanted)
+        // A failure shows in there, and the button tries again.
+        broken = true
+        compose.runOnIdle { model.playOnPhone(episodes[2]) }
+        waitForFailure(model)
+        compose.waitFor(model.playError!!)
+        assertFalse(model.floating.plays)
+        broken = false
+        compose.runOnIdle { model.togglePhone() }
+        assertEquals(null, model.playError)
+        assertTrue(model.floating.plays)
+
+        compose.runOnIdle { model.inSmallWindow = false }
+        compose.onNodeWithContentDescription("Pause").assertExists()
+        // An episode at its end does not start again either.
+        finish(model, episodes[2])
+        compose.runOnIdle { model.inSmallWindow = true; model.onHidden(); model.onVisible(); assertEquals(null, model.phoneVideo); model.inSmallWindow = false }
+        compose.onNodeWithContentDescription("Play").performClick()
+        compose.waitForIdle()
+        assertEquals(episodes[2], model.phoneVideo)
+        // What goes to the TV does not float.
+        compose.runOnIdle { model.playOnTv(episodes[1]); model.openRemote() }
+        assertFalse(model.floating.wanted)
+    }
+
+    private fun waitForFailure(model: AppModel) = compose.waitUntil(PATIENCE_MS) {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1)) // It waits before the second attempt.
+        model.playError != null
+    }
+
+    /** An empty list of videos is at its end at once. */
+    private fun finish(model: AppModel, video: Video) {
+        compose.runOnIdle { model.playOnPhone(video); model.player.clearMediaItems() }
+        waitIdling { model.player.playbackState == androidx.media3.common.Player.STATE_ENDED }
+    }
+
     /** For work on other threads that Compose does not know about. */
     private fun waitIdling(check: () -> Boolean) = compose.waitUntil(PATIENCE_MS) {
         shadowOf(Looper.getMainLooper()).idle()

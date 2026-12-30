@@ -3,6 +3,7 @@ package app.iptvcast
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -67,6 +68,8 @@ import kotlinx.coroutines.launch
 class MainActivity : AppCompatActivity() {
     private val model get() = (application as App).model
 
+    private val smallWindow by lazy { SmallWindow(this, model) }
+
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed -> if (allowed) TvService.repeat() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -76,6 +79,7 @@ class MainActivity : AppCompatActivity() {
         val model = model // Made here, because state cannot be made while Compose is reading.
         setContent { AppTheme { AppScreen(model, updater) } }
         updater.inUse = { model.inUse }
+        smallWindow.onCreate()
         if (savedInstanceState == null) openRemote(intent)
         // Asks at the moment that it makes sense: the player with the TV controls and the progress of downloads are notifications.
         lifecycleScope.launch {
@@ -96,6 +100,21 @@ class MainActivity : AppCompatActivity() {
     private fun openRemote(intent: Intent) {
         if (intent.getBooleanExtra(OPEN_REMOTE, false) && model.tvActive) model.openRemote()
         if (intent.getBooleanExtra(OPEN_DOWNLOADS, false) && model.screen != Screen.Downloads) model.open(Screen.Downloads)
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        smallWindow.onLeaving()
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        smallWindow.onChanged(isInPictureInPictureMode)
+    }
+
+    override fun onDestroy() {
+        smallWindow.onDestroy()
+        super.onDestroy()
     }
 
     override fun onStop() {
@@ -140,7 +159,7 @@ fun AppScreen(model: AppModel, updater: Updater? = null) {
                     modifier = Modifier.size(1.dp).alpha(0f),
                 )
             }
-            if (screen is Screen.Watch && isFullScreen(screen)) {
+            if (screen is Screen.Watch && (model.inSmallWindow || isFullScreen(screen))) {
                 FullScreenVideo(model, screen)
                 return@Box
             }

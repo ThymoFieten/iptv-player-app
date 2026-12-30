@@ -3,6 +3,7 @@ package app.iptvcast
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.graphics.Rect
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.OptIn
@@ -51,6 +52,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -75,6 +78,9 @@ import java.util.Locale
 @Composable
 fun isFullScreen(screen: Screen.Watch) = !screen.video.isLive || LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
+/** The height of a line of subtitles in the small window, as a part of the picture. In the app it is about 0.05. */
+private const val SMALL_WINDOW_TEXT = 0.09f
+
 private data class Playing(val paused: Boolean, val positionMs: Long, val durationMs: Long)
 
 /** What the phone plays, twice a second. */
@@ -97,12 +103,21 @@ private fun Picture(model: AppModel, modifier: Modifier) = AndroidView(
         PlayerView(it).apply {
             useController = false
             player = model.player
-            keepScreenOn = true
             setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
         }
     },
-    modifier = modifier,
+    modifier = modifier.onGloballyPositioned {
+        // On the way back to the app, the video grows to where it came from.
+        if (!model.inSmallWindow) model.phonePlace = it.boundsInWindow().run { Rect(left.toInt(), top.toInt(), right.toInt(), bottom.toInt()) }
+    },
     onRelease = { it.player = null },
+    update = {
+        val small = model.inSmallWindow
+        // A paused video in a corner should not keep the phone on.
+        it.keepScreenOn = !small || model.floating.plays
+        // Subtitles shrink with the picture, until nobody can read them.
+        if (small) it.subtitleView?.setFractionalTextSize(SMALL_WINDOW_TEXT) else it.subtitleView?.setUserDefaultTextSize()
+    },
 )
 
 /** On a phone that is held sideways, [Activity.setRequestedOrientation] alone would jump straight back, so it leaves the video as well. */
@@ -159,6 +174,11 @@ fun FullScreenVideo(model: AppModel, screen: Screen.Watch) {
                 controls = !controls
             },
         )
+        if (model.inSmallWindow) {
+            // Buttons do not work in there. Android puts its own over the picture.
+            model.playError?.let { Text(it, Modifier.align(Alignment.Center).background(Ink.overVideo).padding(8.dp), Ink.text, style = Type.tiny) }
+            return@Box
+        }
         val left = state.durationMs - state.positionMs
         if (!controls && video.episode != null && state.durationMs > 0 && left < 120_000 && model.neighbour(1) != null) {
             Surface(
@@ -191,7 +211,8 @@ fun FullScreenVideo(model: AppModel, screen: Screen.Watch) {
                 } else {
                     VideoButton(null, "Back 30 seconds", 60.dp, touched { player.seekTo((state.positionMs - 30_000).coerceAtLeast(0)) }, "-30")
                 }
-                VideoButton(if (state.paused || failed) Icons.play else Icons.pause, if (state.paused || failed) "Play" else "Pause", 80.dp, touched {
+                val stopped = state.paused || failed || model.phoneVideo == null
+                VideoButton(if (stopped) Icons.play else Icons.pause, if (stopped) "Play" else "Pause", 80.dp, touched {
                     if (failed || model.phoneVideo == null) model.playOnPhone(video) else player.playWhenReady = state.paused
                 })
                 if (video.isLive) {
@@ -210,7 +231,7 @@ fun FullScreenVideo(model: AppModel, screen: Screen.Watch) {
             }
         }
     }
-    if (choosing) TrackDialog(model.player) { choosing = false }
+    if (choosing && !model.inSmallWindow) TrackDialog(model.player) { choosing = false }
 }
 
 /** A slider for the position, with the times below it. */
