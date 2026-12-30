@@ -102,6 +102,29 @@ class AppTest {
             exchange.sendResponseHeaders(200, body.size.toLong())
             exchange.responseBody.use { it.write(body) }
         }
+        server.createContext("/mixed/player_api.php") { exchange ->
+            val query = exchange.requestURI.rawQuery
+            // Groups in several languages, and one group without a mark in which some titles have one.
+            val body = when {
+                "_categories" in query -> """[{"category_id":"1","category_name":"NL | Films"},{"category_id":"2","category_name":"FR | Action"},
+                    {"category_id":"3","category_name":"4K"}]"""
+                "get_vod_streams" in query -> """[{"stream_id":1,"name":"Dijk","category_id":"1","added":"1700000001","rating":"7"},
+                    {"stream_id":2,"name":"Amour","category_id":"2","added":"1700000002","rating":"8"},
+                    {"stream_id":3,"name":"Ocean","category_id":"3","added":"1700000003","rating":"7"},
+                    {"stream_id":4,"name":"FR - Ocean bleu","category_id":"3","added":"1700000004","rating":"8"}]"""
+                "get_series" in query -> """[{"series_id":5,"name":"Ocean Drive","category_id":"2","rating":"8"}]"""
+                "get_live_streams" in query -> """[{"stream_id":101,"name":"Ocean TV","category_id":"2"},{"stream_id":102,"name":"Polder TV","category_id":"1"},
+                    {"stream_id":103,"name":"Mer TV","category_id":"2"}]"""
+                "get_short_epg&stream_id=103" in query -> {
+                    val now = System.currentTimeMillis() / 1000
+                    """{"epg_listings":[{"title":"${base64("Ocean news")}","description":"","start_timestamp":"${now - 60}","stop_timestamp":"${now + 6000}"}]}"""
+                }
+                "get_short_epg" in query -> """{"epg_listings":[]}"""
+                else -> """{"user_info":{"auth":1,"status":"Active","max_connections":"1","allowed_output_formats":["ts"]}}"""
+            }.toByteArray()
+            exchange.sendResponseHeaders(200, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
         server.createContext("/bare/player_api.php") { exchange ->
             val query = exchange.requestURI.rawQuery
             val id = Regex("vod_id=(\\d+)").find(query)?.groupValues?.get(1)?.toInt()
@@ -790,6 +813,73 @@ class AppTest {
         compose.field("Username").performTextReplacement("demo")
         compose.field("Password").performTextReplacement("p@ss word")
         compose.onNodeWithText("Connect").performClick()
+    }
+
+    private fun AppModel.names(section: Section) = catalogs[section]?.entries.orEmpty().map { it.name }
+
+    @Test
+    fun hidesOtherLanguagesEverywhere() {
+        logIn("/mixed")
+        val model = (compose.activity.application as App).model
+        waitIdling { Section.entries.all { it in model.catalogs } }
+        val french = model.catalogs[Section.LIVE]!!.entries.first { it.name == "Ocean TV" }
+        val mer = model.catalogs[Section.LIVE]!!.entries.first { it.name == "Mer TV" } as Video
+        val amour = model.catalogs[Section.MOVIES]!!.entries.first { it.name == "Amour" } as Video
+        compose.runOnIdle {
+            model.toggleFavourite(french)
+            model.choose(Section.MOVIES, Group.Of(Category("2", "FR | Action")))
+            model.viewModelScope.launch { model.loadGuide(mer) }
+        }
+        waitIdling { model.guide(mer).isNotEmpty() }
+        compose.runOnIdle { model.search("ocean") }
+        waitIdling { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200)); model.found?.programmes?.size == 1 }
+        assertEquals(listOf("Ocean", "FR - Ocean bleu"), model.found!!.movies.map { it.name })
+        waitIdling { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1)); model.entries(Section.MOVIES, Group.Recommended).size == 4 }
+
+        // Off until someone picks a language in the menu.
+        compose.onNodeWithContentDescription("Menu").performClick()
+        compose.tap("Languages")
+        compose.waitFor("5 titles and channels")
+        compose.onNodeWithText("Show all").assertDoesNotExist()
+        compose.tap("Dutch")
+        waitIdling { model.names(Section.SERIES).isEmpty() }
+        finishWork()
+        assertEquals(listOf("Dijk", "Ocean"), model.names(Section.MOVIES))
+        assertEquals(listOf("Polder TV"), model.names(Section.LIVE))
+        assertEquals(listOf("NL | Films", "4K"), model.catalogs[Section.MOVIES]!!.categories.map { it.name })
+        assertEquals(listOf("Ocean", "Dijk"), model.entries(Section.MOVIES, Group.Newest).map { it.name })
+        assertEquals("the group that was open is gone", Group.All, model.group(Section.MOVIES))
+        waitIdling { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1)); model.found?.movies?.size == 1 }
+        assertEquals(listOf("Ocean"), model.found!!.movies.map { it.name })
+        assertTrue(model.found!!.run { programmes.isEmpty() && channels.isEmpty() && series.isEmpty() })
+        pass(1)
+        assertEquals(setOf("Dijk", "Ocean"), model.entries(Section.MOVIES, Group.Recommended).map { it.name }.toSet())
+        assertTrue(model.entries(Section.SERIES, Group.Recommended).isEmpty())
+        // What someone chose by hand stays.
+        assertEquals(listOf("Ocean TV"), model.favourites(Section.LIVE).map { it.name })
+        compose.runOnIdle { model.positions[amour.key] = 60_000 }
+        assertEquals(listOf("Amour"), model.continueWatching.map { it.video.name })
+        assertTrue(model.report(), "Languages: nl, hidden: live tv 2, movies 2, series 1" in model.report())
+
+        // The choice is there after a restart, for the kept lists and for new ones.
+        val lists = java.io.File(model.getApplication<Application>().noBackupFilesDir, "lists")
+        waitIdling { lists.list().orEmpty().toSet() == setOf("live", "movies", "series") }
+        val again = AppModel(model.getApplication())
+        waitIdling { Section.entries.all { it in again.catalogs } }
+        assertEquals(listOf("Dijk", "Ocean"), again.names(Section.MOVIES))
+        compose.runOnIdle { again.reload() }
+        waitIdling { !again.busy }
+        assertEquals(listOf("Dijk", "Ocean"), again.names(Section.MOVIES))
+
+        // It still knows a hidden channel that the TV was playing before the restart.
+        compose.runOnIdle { again.tvChanged(NowOnTv(mer.name, false, 0, 0, mer.key), false) }
+        assertEquals("Mer TV", again.tvVideo?.name)
+        compose.runOnIdle { again.stopTv() }
+
+        // One tap brings everything back.
+        compose.tap("Show all")
+        waitIdling { model.names(Section.MOVIES).size == 4 && model.names(Section.SERIES).size == 1 && model.names(Section.LIVE).size == 3 }
+        assertEquals(emptySet<String>(), AppModel(model.getApplication()).chosenLanguages)
     }
 
     @Test

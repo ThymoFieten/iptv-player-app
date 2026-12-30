@@ -184,6 +184,7 @@ fun AppScreen(model: AppModel, updater: Updater? = null) {
                             Screen.Report -> ReportScreen(model)
                             is Screen.Feedback -> FeedbackScreen(model, screen.problem)
                             Screen.Downloads -> DownloadsScreen(model)
+                            Screen.Languages -> LanguagesScreen(model)
                         }
                     }
                 }

@@ -74,6 +74,7 @@ sealed interface Screen {
     /** [problem] is the error that was on screen. */
     data class Feedback(val problem: String?) : Screen
     data object Downloads : Screen
+    data object Languages : Screen
 }
 
 enum class Tab(val title: String, val section: Section? = null) {
@@ -223,7 +224,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         private set
     var tab by mutableStateOf(Tab.HOME)
         private set
+    /** Everything that the provider has. */
+    private val lists = mutableStateMapOf<Section, Catalog>()
+    /** What the app shows of [lists]: without what is marked as a language that the user did not choose. */
     val catalogs = mutableStateMapOf<Section, Catalog>()
+    /** The languages that the user wants to see, such as "nl". Empty for everything. */
+    var chosenLanguages by mutableStateOf(prefs.getStringSet("languages", emptySet()).orEmpty().toSet())
+        private set
+    private var filtering: Job? = null
     private val chosenGroups = mutableStateMapOf<Section, Group>()
     /** By [Entry.key]. */
     val details = mutableStateMapOf<String, SeriesDetails>()
@@ -378,7 +386,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val known = history.mapTo(HashSet()) { it.video.key }
         // Versions before 0.8 saved a position only.
         val older = positions.keys.filter { it.startsWith("movie:") && it !in known }.mapNotNull { key ->
-            (catalogs[Section.MOVIES]?.byKey?.get(key) as? Video)?.let { Watched(it, positions[key] ?: 0, 0) }
+            (lists[Section.MOVIES]?.byKey?.get(key) as? Video)?.let { Watched(it, positions[key] ?: 0, 0) }
         }
         history.distinctBy { it.video.episode?.show?.key ?: it.video.key }.mapNotNull { item ->
             if (!item.done) item else (item.next ?: nextInList(item.video))?.let { Watched(it, positions[it.key] ?: 0, marks[it.key]?.durationMs ?: 0) }
@@ -432,7 +440,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         historyPrefs.edit { putString("videos", Watched.listToJson(history)) }
     }
 
-    fun favourites(section: Section): List<Entry> = catalogs[section]?.byKey.orEmpty().let { byKey -> favouriteKeys.mapNotNull { byKey[it] } }
+    /** Also those in a language that is hidden elsewhere, because someone chose them one by one. */
+    fun favourites(section: Section): List<Entry> = lists[section]?.byKey.orEmpty().let { byKey -> favouriteKeys.mapNotNull { byKey[it] } }
 
     private var starredGroups by mutableStateOf(prefs.getStringSet("groups", emptySet()).orEmpty().toSet())
 
@@ -567,15 +576,17 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         return learned
     }
 
-    /** Looks for suggestions again whenever a list, the history, the favourites or the starred groups change. */
-    private suspend fun keepSuggesting() = snapshotFlow { Triple(catalogs.filterKeys { it != Section.LIVE }, tastes(), starredGroups) }
+    private data class Wishes(val lists: Map<Section, Catalog>, val tastes: List<Taste>, val starred: Set<String>, val languages: Set<String>)
+
+    /** Looks for suggestions again whenever a list, the history, the favourites, the starred groups or the languages change. */
+    private suspend fun keepSuggesting() = snapshotFlow { Wishes(lists.filterKeys { it != Section.LIVE }, tastes(), starredGroups, chosenLanguages) }
         .distinctUntilChanged()
-        .collectLatest { (lists, tastes, starred) ->
+        .collectLatest { (lists, tastes, starred, languages) ->
             delay(300) // The lists come in one after the other.
             do {
                 val known = facts.toMap()
                 val found = withContext(Dispatchers.Default) {
-                    val recommender = Recommender(lists, tastes, { section, category -> "$section:${category.id}" in starred }, phoneLanguages(), facts = known)
+                    val recommender = Recommender(lists, tastes, { section, category -> "$section:${category.id}" in starred }, phoneLanguages(), facts = known, chosenLanguages = languages)
                     lists.keys.associateWith { recommender.suggest(it) }
                 }
                 for (section in Section.entries) found[section]?.let { suggestions[section] = it } ?: suggestions.remove(section)
@@ -684,7 +695,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (tvVideo?.let(now::shows) != true) {
             if (tvStarting != null) return // Still the previous video.
             // After a restart of this app the TV can be playing something that this app knows. Otherwise something else took over.
-            tvVideo = history.firstOrNull { now.shows(it.video) }?.video ?: now.key?.let { catalogs[Section.LIVE]?.byKey?.get(it) as? Video }
+            tvVideo = history.firstOrNull { now.shows(it.video) }?.video ?: now.key?.let { lists[Section.LIVE]?.byKey?.get(it) as? Video }
             tvSiblings = emptyList()
             tvOffer = null
             shareStream()
@@ -952,6 +963,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private fun clearLists() {
         search("")
         chosenGroups.clear()
+        lists.clear()
         catalogs.clear()
         suggestions.clear()
         freshness.clear()
@@ -979,7 +991,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val client = api ?: return
         // One at a time: these lists can be very large, and a reload holds the old one as well.
         listSlot.withPermit {
-            val previous = catalogs[section]
+            val previous = lists[section]
             val list = withContext(Dispatchers.IO) { client.catalog(section, previous).prepare() }
             if (client !== api) return@withPermit
             keep(section, list)
@@ -991,21 +1003,73 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private fun keep(section: Section, list: Catalog) {
         val client = api
         val login = apiLogin ?: return
-        val same = catalogs[section] === list
+        val same = lists[section] === list
         viewModelScope.launch(storing) {
             if (client !== api) return@launch
             if (same && store.has(section)) store.touch(section) else store.write(section, login, list)
         }
     }
 
-    private fun show(section: Section, list: Catalog, fresh: Freshness) {
+    private suspend fun show(section: Section, list: Catalog, fresh: Freshness) {
         freshness[section] = fresh
-        if (catalogs[section] === list) return
-        catalogs[section] = list
-        if (section !in readyAfter) readyAfter[section] = SystemClock.elapsedRealtime() - bornAt
-        if (tab == Tab.SEARCH) prepareSearch()
-        if (query.isNotBlank()) search(query)
+        if (lists[section] === list) return
+        lists[section] = list
+        // On its own, because the caller stops when a video starts. The new list would then never get on screen.
+        viewModelScope.launch {
+            filter(section, list)
+            if (lists[section] !== list) return@launch // Logged out in the meantime.
+            if (section !in readyAfter) readyAfter[section] = SystemClock.elapsedRealtime() - bornAt
+            if (tab == Tab.SEARCH) prepareSearch()
+            if (query.isNotBlank()) search(query)
+        }.join()
     }
+
+    /** Puts the part of [list] that is in the chosen languages on screen. */
+    private suspend fun filter(section: Section, list: Catalog) {
+        while (true) {
+            val chosen = chosenLanguages
+            val shown = if (chosen.isEmpty()) list else withContext(Dispatchers.Default) { list.only(chosen) }
+            if (lists[section] !== list) return
+            catalogs[section] = shown
+            if (chosen == chosenLanguages) return
+        }
+    }
+
+    /** Shows only what is in [languages], and what has no mark. Without any it shows everything. */
+    fun chooseLanguages(languages: Set<String>) {
+        chosenLanguages = languages
+        prefs.edit { putStringSet("languages", languages) }
+        filtering?.cancel()
+        filtering = viewModelScope.launch {
+            for ((section, list) in lists.toMap()) filter(section, list)
+            // Suggestions follow a little later. Until then, the old ones should not show what was just hidden.
+            for ((section, old) in suggestions.toMap()) {
+                val categories = lists[section]?.categories ?: continue
+                val shown = withContext(Dispatchers.Default) { ListLanguages(categories).let { marks -> old.entries.filter { marks.shows(it, languages) } } }
+                if (suggestions[section] === old) suggestions[section] = old.copy(entries = shown)
+            }
+            // The group that was open may be gone.
+            for ((section, group) in chosenGroups.toMap()) if (group is Group.Of && group.category !in catalogs[section]?.categories.orEmpty()) chosenGroups.remove(section)
+            if (tab == Tab.SEARCH) prepareSearch()
+            if (query.isNotBlank()) search(query)
+        }
+    }
+
+    /** How many titles of the provider are in each language, for the choice of languages. */
+    suspend fun countLanguages(): Map<String, Int> {
+        val all = lists.values.toList()
+        return withContext(Dispatchers.Default) {
+            val counts = HashMap<String, Int>()
+            for (list in all) {
+                val languages = ListLanguages(list.categories)
+                for (entry in list.entries) for (language in languages.of(entry)) counts.merge(language, 1, Int::plus)
+            }
+            counts
+        }
+    }
+
+    /** How many titles of [section] do not show because of their language. */
+    fun hiddenIn(section: Section): Int = catalogs[section]?.let { shown -> (lists[section]?.entries?.size ?: 0) - shown.entries.size } ?: 0
 
     /**
      * Looks for new movies and series while the app is open: at once when it was away for a while, and then every now and then.
@@ -1030,7 +1094,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Replaces a list by a newer one if it is old. Nobody asked for this, so a failure keeps the old list and tries again later. */
     private suspend fun refresh(section: Section) = listSlot.withPermit {
         val client = api ?: return@withPermit
-        val previous = catalogs[section] ?: return@withPermit
+        val previous = lists[section] ?: return@withPermit
         val last = freshness[section] ?: return@withPermit
         val maxAge = if (isMetered(getApplication())) LIST_MAX_AGE_METERED_MS else LIST_MAX_AGE_MS
         val start = SystemClock.elapsedRealtime()
@@ -1057,8 +1121,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun reload() = Section.entries.forEach(::load)
 
     private fun prepareSearch() {
-        val lists = catalogs.values.toList()
-        viewModelScope.launch(Dispatchers.Default) { lists.forEach { it.names } }
+        val shown = catalogs.values.toList()
+        viewModelScope.launch(Dispatchers.Default) { shown.forEach { it.names } }
     }
 
     fun search(text: String) {
@@ -1069,8 +1133,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             found = null
             return
         }
-        val lists = Section.entries.map { catalogs[it] }
-        val channels = catalogs[Section.LIVE]?.byKey.orEmpty()
+        val shown = Section.entries.map { catalogs[it] }
         val programmes = guides.toMap()
         searching = viewModelScope.launch {
             delay(SEARCH_PAUSE_MS) // Waits for the next letter.
@@ -1079,12 +1142,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 fun matches(name: String) = words.all { name.contains(it, ignoreCase = true) }
                 fun named(list: Catalog?) = list?.names?.find(words, MAX_FOUND) { ensureActive() }.orEmpty()
                 val now = System.currentTimeMillis() / 1000
+                val channels = shown[0]?.byKey.orEmpty()
                 Found(
                     programmes.flatMap { (id, list) ->
                         val channel = channels[id] as? Video ?: return@flatMap emptyList()
                         list.filter { it.stop > now && matches(it.title) }.map { channel to it }
                     }.sortedBy { it.second.start }.take(20),
-                    named(lists[0]), named(lists[1]), named(lists[2]),
+                    named(shown[0]), named(shown[1]), named(shown[2]),
                 )
             }
             searchMs = SystemClock.elapsedRealtime() - from
@@ -1611,6 +1675,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         resultPrefs.edit { clear() }
     }
 
+    private fun languageLine() = if (chosenLanguages.isEmpty()) "" else
+        "Languages: ${chosenLanguages.sorted().joinToString()}, hidden: ${Section.entries.joinToString { "${it.title.lowercase()} ${hiddenIn(it)}" }}\n"
+
     /** Safe to share: it has no server address, username or password. */
     fun report(): String = buildString {
         appendLine("${getApplication<Application>().getString(R.string.app_name)} ${BuildConfig.VERSION_NAME}")
@@ -1621,7 +1688,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         account?.let {
             appendLine("Provider: formats ${it.formats.joinToString().ifEmpty { "unknown" }}, max streams ${it.maxConnections}, status ${it.status}")
         }
-        catalogs.forEach { (section, catalog) -> appendLine("${section.title}: ${catalog.entries.size}" + if (section == Section.LIVE) "" else " (${catalog.traits.summary()})") }
+        append(languageLine())
+        lists.forEach { (section, catalog) -> appendLine("${section.title}: ${catalog.entries.size}" + if (section == Section.LIVE) "" else " (${catalog.traits.summary()})") }
         freshness.toSortedMap().forEach { (section, it) ->
             if (section == Section.LIVE) return@forEach
             val minutes = (SystemClock.elapsedRealtime() - it.at) / 60_000

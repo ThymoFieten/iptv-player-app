@@ -197,6 +197,8 @@ class Recommender(
     private val thisYear: Int = java.time.LocalDate.now().year,
     /** What was looked up before, by [Entry.key]. */
     facts: Map<String, Facts> = emptyMap(),
+    /** Titles marked as another language are not suggested, but do tell what someone likes. Empty for all languages. */
+    private val chosenLanguages: Set<String> = emptySet(),
 ) {
     private val traitsOf = catalogs.mapValues { (section, catalog) ->
         if (section == Section.LIVE || facts.isEmpty() || catalog.traits.size != catalog.entries.size) return@mapValues catalog.traits
@@ -232,9 +234,10 @@ class Recommender(
         val unknown = usualLikeness(traits, wanted)
         fun likenessOf(index: Int, times: Map<Int, Int>?) =
             likeness(traits, index, wanted, times) + (groups[catalog.entries[index].categoryId]?.alike ?: 0f) + if (traits.hasDetails(index)) 0f else unknown
+        val marks = ListLanguages(catalog.categories)
         val alike = FloatArray(traits.size) { index ->
-            val categoryId = catalog.entries[index].categoryId
-            if (categoryId in catalog.adult) Float.NEGATIVE_INFINITY else likenessOf(index, null)
+            val entry = catalog.entries[index]
+            if (entry.categoryId in catalog.adult || !marks.shows(entry, chosenLanguages)) Float.NEGATIVE_INFINITY else likenessOf(index, null)
         }
         val scale = best(alike.size, 20) { alike[it] }.lastOrNull()?.let { alike[it] }?.takeIf { it > 0 } ?: 1f
         fun score(index: Int, likeness: Float): Float {
