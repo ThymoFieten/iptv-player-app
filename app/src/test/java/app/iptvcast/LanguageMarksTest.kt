@@ -17,7 +17,8 @@ class LanguageMarksTest {
         "4K | DE | Filme" to "de", "4K-FR" to "fr", "FR-Action" to "fr", "VOD - IT" to "it", "MOVIES FR" to "fr", "NL FILMS 4K" to "nl", "SE TOP 100" to "",
         "UK SPORTS ᴴᴰ" to "en", "FR ᴿᴬᵂ TNT" to "fr", "✦ ES ✦ CINE" to "es", "🇩🇪 Kino" to "de", "🇦🇷 Deportes" to "es",
         "Turkish series" to "tr", "FILMS FRANÇAIS" to "fr", "Türkiye" to "tr", "Nederlandse films" to "nl", "Saudi Arabia" to "ar", "United Kingdom" to "en", "South Korea" to "ko",
-        "NO | Filmer" to "no", "IT MOVIES" to "it", "EN MOVIES" to "en", "MOVIES EN" to "en", "IN | Movies" to "hi ml pa ta te",
+        "NO | Filmer" to "no", "IT MOVIES" to "it", "EN MOVIES" to "en", "DE SPORTS" to "de",
+        "AL | Filma" to "sq", "AU | Sports" to "en", "DE" to "de", "DE-4K" to "de", "MOVIES EN" to "en", "IN | Movies" to "hi ml pa ta te",
     )
 
     @Test
@@ -33,6 +34,7 @@ class LanguageMarksTest {
         "IN CINEMAS" to "", "MOVIES IN 4K" to "", "MY MOVIES" to "", "DE BESTE FILMS" to "", "NO ADS" to "", "NO. 1 HITS" to "", "BE IN SPORTS" to "",
         "IT'S SHOWTIME" to "", "AL-JAZEERA" to "",
         "ACTIE EN AVONTUUR" to "", "KINDEREN EN FAMILIE" to "", "FILMS EN 4K" to "", "TV EN VIVO" to "", "EN VIVO" to "", "SERIES DE DRAMA" to "",
+        "AL CINEMA" to "", "AU CINÉMA" to "", "EN CINE" to "", "EN HD" to "", "DE FILMS" to "", "DE SERIES" to "", "AUS KINO" to "", "TAM FILM" to "", "BE SPORTS" to "",
         "MOVIES BY YEAR" to "", "VOD - BY GENRE" to "", "BY GENRE" to "",
         "US OPEN" to "", "French Open" to "", "English Premier League" to "", "Netflix" to "", "To be | or not" to "",
     )

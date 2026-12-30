@@ -73,14 +73,17 @@ object LanguageMarks {
         marks.forEach { (language, all) -> all.split(' ').forEach { getOrPut(it) { LinkedHashSet() } += language } }
     }
 
-    /** Codes that are also words, as in "NO ADS" or "KINDEREN EN FAMILIE". Without a separator they only count in front, before a kind of content. */
-    private val words = "EN BY IR EST IT NO BE DE AL AT SE ES SI CAN NOR POR FIN ARM SPA SOM DAN PAK LAT TEL PH FA IN MY ID AM".split(' ').toSet()
+    /** Codes that are also words, as in "NO ADS" or "KINDEREN EN FAMILIE". Without a separator they only count in front, before one of [plainKinds]. */
+    private val words = "EN AU AUS BY IR EST HUN TAM AZ EGY IT NO BE DE AL AT SE ES SI CAN NOR POR FIN ARM SPA SOM DAN PAK LAT TEL PH FA IN MY ID AM".split(' ').toSet()
 
-    /** Even then it can be a sentence, as in "MY MOVIES" or "MOVIES IN HD". */
-    private val sentences = setOf("IN", "MY", "ID", "AM", "FA")
+    /** Even then it can be something else, as in "MY MOVIES" or "BE SPORTS". */
+    private val sentences = setOf("IN", "MY", "ID", "AM", "FA", "BE", "BY")
+
+    /** English and not a sentence with a word in front, unlike "AL CINEMA", "EN HD" and "DE FILMS" in the languages that have those words. */
+    private val plainKinds = setOf("MOVIES", "CHANNELS", "SPORTS", "KIDS", "NEWS", "SHOWS", "VOD", "DOCUMENTARIES", "ENTERTAINMENT")
 
     /** Codes that also start the name of a film, as in "IT - Chapter Two" or "US: ...". */
-    private val filmWords = words - setOf("EN", "DE", "ES", "SE", "AT", "SI") + "US"
+    private val filmWords = words - setOf("EN", "AU", "AUS", "DE", "ES", "SE", "AT", "SI") + "US"
 
     /** What a group can be called next to its language. Says nothing about a language itself. */
     private val kinds = (
@@ -136,9 +139,10 @@ object LanguageMarks {
                 !isCode -> true
                 match.value != text && !anyCase -> false
                 next == null || text !in words -> true
-                // After something else it is part of a sentence, unless that was a mark too, as in "BE DE FILMS".
+                // After something else it is part of a sentence, unless that was a mark too, as in "NL DE MOVIES".
                 index > 0 && codes.isEmpty() -> false
-                else -> next in kinds && (text !in sentences || part[match.range.last + 1] == '-')
+                part[match.range.last + 1] == '-' -> next in kinds
+                else -> next in plainKinds && text !in sentences
             }
             // Something else, so a name such as French in "French Open" was no mark. A code in front still is one.
             if (!fits) return if (first) codes else emptySet()
