@@ -127,7 +127,7 @@ fun Progress(fraction: Float, modifier: Modifier = Modifier, track: Color = Ink.
 
 private val tileColors = listOf(0xFFE4572E, 0xFFF2E3C6, 0xFF2F6FDE, 0xFF9CC2FF, 0xFF7A2E8E, 0xFFC9303E, 0xFF8CC63F, 0xFFF0A24B).map(::Color)
 
-private fun withoutCountry(name: String) = name.split('┃', '|', ':').last { it.isNotBlank() || it == name }.trim()
+private fun withoutCountry(name: String) = name.split(':', *LanguageMarks.BARS.toCharArray()).last { it.isNotBlank() || it == name }.trim()
 
 /** The name of a channel without the country in front, for narrow places. */
 val Entry.shortName get() = withoutCountry(name)

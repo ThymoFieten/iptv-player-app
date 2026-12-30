@@ -379,7 +379,7 @@ class Recommender(
         /** The country or language in front of a group name, such as NL in "NL | Action". */
         fun languageTag(group: String): String? = TAG.find(group)?.groupValues?.get(1)
 
-        private val PREFIX = Regex("""^[^\p{L}\d]*[A-Z0-9]{2,3}(-[A-Z0-9]{2,3})?[\])]?\s*([|┃:]|\s[-–])\s*""")
+        private val PREFIX = Regex("""^[^\p{L}\d]*[A-Z0-9]{2,3}(-[A-Z0-9]{2,3})?[\])]?\s*([${LanguageMarks.BARS}:]|\s[-–])\s*""")
         private val BRACKETS = Regex("""\([^)]*\)|\[[^]]*]""")
         private val LABELS = Regex("""\b(4k|uhd|fhd|hd|sd|hdr|hevc|x26[45]|1080p|2160p|720p|multi|subs?|dub(bed)?)\b""")
         private val LAST_YEAR = Regex("""(?<=\S)[ -]+(19|20)[0-2]\d\s*$""")
