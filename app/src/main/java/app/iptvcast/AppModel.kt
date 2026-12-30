@@ -2,12 +2,14 @@ package app.iptvcast
 
 import android.app.Application
 import android.content.Context
+import android.graphics.Rect
 import android.os.Build
 import android.os.LocaleList
 import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -24,6 +26,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -238,6 +241,20 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** What this phone is playing or trying to play. */
     var phoneVideo by mutableStateOf<Video?>(null)
         private set
+    /** Whether the video of this phone goes on by itself: not paused and not at its end. */
+    private var phoneRuns by mutableStateOf(false)
+    /** Width divided by height of what this phone shows. */
+    private var phoneShape by mutableFloatStateOf(16f / 9)
+    /** Where the player is in the app. */
+    var phonePlace by mutableStateOf<Rect?>(null)
+    /** Whether Android shows only the video, in a small window over other apps. */
+    var inSmallWindow by mutableStateOf(false)
+    /** A paused video stops when someone leaves the app: it would only be in the way. */
+    val floating: Floating
+        get() {
+            val plays = phoneRuns && phoneVideo != null && playError == null
+            return Floating(plays && screen is Screen.Watch, plays, phoneShape, phonePlace)
+        }
     var castDevice by mutableStateOf<CastDevice?>(null)
         private set
     var castAvailable by mutableStateOf(true)
@@ -627,6 +644,15 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             }
 
             override fun onPlayerError(error: PlaybackException) = phoneFailed(error)
+
+            override fun onEvents(player: Player, events: Player.Events) {
+                phoneRuns = player.playWhenReady && player.playbackState != Player.STATE_ENDED
+            }
+
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                // Between two videos there is no size. The window then keeps its shape.
+                if (videoSize.width > 0 && videoSize.height > 0) phoneShape = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
+            }
         })
         viewModelScope.launch {
             while (true) {
@@ -1239,6 +1265,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         playError = null
         stopPhone()
         startOnPhone(video, 0)
+    }
+
+    /** The button in the small window. After the end or a failure it starts the video again. */
+    fun togglePhone() {
+        val video = (screen as? Screen.Watch)?.video ?: return
+        if (phoneVideo == null || playError != null || player.playbackState == Player.STATE_ENDED) playOnPhone(video) else player.playWhenReady = !player.playWhenReady
     }
 
     private fun startOnPhone(video: Video, attempt: Int) {
