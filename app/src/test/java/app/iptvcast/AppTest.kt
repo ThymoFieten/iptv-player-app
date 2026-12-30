@@ -428,6 +428,12 @@ class AppTest {
         compose.waitForIdle()
         assertEquals(episodes[1], model.phoneVideo)
         assertFalse(model.player.playWhenReady)
+        // Not at the second attempt either.
+        broken = true
+        compose.runOnIdle { model.onHidden(); model.onVisible() }
+        waitForFailure(model)
+        assertFalse(model.player.playWhenReady)
+        broken = false
         compose.runOnIdle { model.togglePhone() }
         compose.waitForIdle()
         assertTrue(model.floating.plays)
@@ -443,10 +449,7 @@ class AppTest {
         // A failure shows in there, and the button tries again.
         broken = true
         compose.runOnIdle { model.playOnPhone(episodes[2]) }
-        compose.waitUntil(PATIENCE_MS) {
-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1)) // It waits before the second attempt.
-            model.playError != null
-        }
+        waitForFailure(model)
         compose.waitFor(model.playError!!)
         assertFalse(model.floating.plays)
         broken = false
@@ -465,6 +468,11 @@ class AppTest {
         // What goes to the TV does not float.
         compose.runOnIdle { model.playOnTv(episodes[1]); model.openRemote() }
         assertFalse(model.floating.wanted)
+    }
+
+    private fun waitForFailure(model: AppModel) = compose.waitUntil(PATIENCE_MS) {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1)) // It waits before the second attempt.
+        model.playError != null
     }
 
     /** An empty list of videos is at its end at once. */

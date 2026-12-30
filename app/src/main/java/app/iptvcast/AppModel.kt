@@ -1260,12 +1260,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         prefs.edit { putString("favourites", favouriteKeys.joinToString(",")) }
     }
 
-    fun playOnPhone(video: Video) {
+    /** Without [play] it gets ready but stays paused, and leaves the sound to other apps. */
+    fun playOnPhone(video: Video, play: Boolean = true) {
         // Many accounts allow a single stream, so the TV has to stop first.
         stopTv()
         playError = null
         stopPhone()
-        startOnPhone(video, 0)
+        startOnPhone(video, 0, play)
     }
 
     /** The button in the small window. After the end or a failure it starts the video again. */
@@ -1274,7 +1275,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (phoneVideo == null || playError != null || player.playbackState == Player.STATE_ENDED) playOnPhone(video) else player.playWhenReady = !player.playWhenReady
     }
 
-    private fun startOnPhone(video: Video, attempt: Int) {
+    private fun startOnPhone(video: Video, attempt: Int, play: Boolean) {
         val source = phoneAttempts(video)[attempt]
         val address = address(video, source.extension)
         if (address == null) {
@@ -1291,8 +1292,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             .build()
         val start = positions[video.key]
         if (start == null) player.setMediaItem(item) else player.setMediaItem(item, start)
+        player.playWhenReady = play
         player.prepare()
-        player.play()
     }
 
     private fun phoneFailed(error: PlaybackException) {
@@ -1302,7 +1303,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (next < phoneAttempts(video).size) {
             phoneRetry = viewModelScope.launch {
                 delay(RETRY_DELAY_MS)
-                startOnPhone(video, next)
+                startOnPhone(video, next, player.playWhenReady)
             }
         } else {
             record { copy(phone = "fails: ${error.errorCodeName}") }
@@ -1377,12 +1378,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         // It may have started without internet.
         if (api != null) checkAccount() else if (savedLogin.password.isNotEmpty()) login(savedLogin)
         downloads.schedule()
-        pausedVideo?.let {
-            if (castDevice == null) {
-                playOnPhone(it)
-                if (stayPaused) player.pause()
-            }
-        }
+        pausedVideo?.let { if (castDevice == null) playOnPhone(it, play = !stayPaused) }
         pausedVideo = null
     }
 
