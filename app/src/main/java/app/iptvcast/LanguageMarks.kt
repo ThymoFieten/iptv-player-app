@@ -74,7 +74,7 @@ object LanguageMarks {
     }
 
     /** Codes that are also words, as in "NO ADS" or "KINDEREN EN FAMILIE". Without a separator they only count in front, before one of [plainKinds]. */
-    private val words = "EN AU AUS BY IR EST HUN TAM AZ EGY IT NO BE DE AL AT SE ES SI CAN NOR POR FIN ARM SPA SOM DAN PAK LAT TEL PH FA IN MY ID AM".split(' ').toSet()
+    private val words = "EN IL AU AUS BY IR EST HUN TAM AZ EGY IT NO BE DE AL AT SE ES SI CAN NOR POR FIN ARM SPA SOM DAN PAK LAT TEL PH FA IN MY ID AM".split(' ').toSet()
 
     /** Even then it can be something else, as in "MY MOVIES" or "BE SPORTS". */
     private val sentences = setOf("IN", "MY", "ID", "AM", "FA", "BE", "BY")
@@ -100,16 +100,19 @@ object LanguageMarks {
     /** Countries with a code that providers use for something else, such as AR for Arabic, or not at all. */
     private val flagCodes = mapOf("AR" to "ARG", "SA" to "KSA", "EG" to "EGY", "MA" to "MOROCCO", "AE" to "UAE", "IS" to "ISL")
     private val accents = Regex("""\p{M}+""")
-    private val separator = Regex("""\s[-–—]+\s|[^\p{L}\d\s.'’-]+""")
+    private val separator = Regex("""\s[-–—]+\s|[^\p{L}\d\s.'’-]+|ǀ+""")
     private val token = Regex("""[\p{L}\d'’]+""")
-    private val title = Regex("""^[^\p{L}\d]*([A-Z\d]{2,4})(?:[-/ ]([A-Z\d]{2,4}))?\s*([|┃\])]|:|[-–]\s)""")
+    /** A bar that looks like |. Providers use all kinds, and one of them even counts as a letter. */
+    const val BARS = "|┃│¦ǀ∣❘❙❚｜︱⎮⏐▏▎▍▌▐▕█‖║╎╏┆┇┊┋"
+    private val title = Regex("""^(?:[^\p{L}\d]|ǀ)*([A-Z\d]{2,4})(?:[-/ ]([A-Z\d]{2,4}))?[\s\p{Z}\p{Cf}]*([$BARS\])]|:|[-–]\s)""")
+    private val subtitles = Regex("""(?i)\b(subs?|subbed|subtitle[sd]?|ondertiteld?|ondertiteling|vost(fr)?|untertitel|subtitulad[oa]s?|legendad[oa]s?|sottotitol\w*|altyaz[iı]l?[iı]?|napisy)\b""")
 
     /** The languages that the name of a group says. Empty if it says none. */
     fun ofGroup(name: String): Set<String> {
         val found = LinkedHashSet<String>()
-        // Letters such as ᴴᴰ become normal ones, and a flag becomes the code of its country.
+        // A flag becomes the code of its country.
         val flags = flag.replace(name) { " | ${country(it.groupValues[1], it.groupValues[2])} | " }
-        val plain = Normalizer.normalize(flags, Normalizer.Form.NFKD).replace(accents, "").replace(yugoslavia, "EXYU")
+        val plain = plain(flags).replace(yugoslavia, "EXYU")
         val parts = plain.split(separator).filter { it.isNotBlank() }
         var first = true
         for (part in parts) {
@@ -121,6 +124,9 @@ object LanguageMarks {
         }
         return found
     }
+
+    /** Letters such as ᴴᴰ become normal ones, and accents go. */
+    private fun plain(name: String) = Normalizer.normalize(name, Normalizer.Form.NFKD).replace(accents, "")
 
     /** Every half of a flag is a letter of its own. */
     private fun country(vararg halves: String): String = halves.joinToString("") { "${'A' + (it.codePointAt(0) - 0x1F1E6)}" }.let { flagCodes[it] ?: it }
@@ -157,24 +163,33 @@ object LanguageMarks {
         if ((0 until minOf(name.length, MOST_LETTERS)).none { name[it] in SEPARATORS }) return emptySet()
         val match = title.find(name) ?: return emptySet()
         val (one, two, separator) = match.destructured
-        val certain = separator[0] in "|┃])"
+        val certain = separator[0] in BARS || separator[0] in "])"
         val codes = listOf(one, two).filter { it.isNotEmpty() && it !in kinds }
         if (codes.any { it !in languagesOf || !certain && it in filmWords }) return emptySet()
         return codes.flatMapTo(LinkedHashSet()) { languagesOf.getValue(it) }
     }
 
+    /** Whether a group is about subtitles, as in "NL SUBS". Its titles are often marked with what is spoken. */
+    fun isSubtitled(group: String) = subtitles.containsMatchIn(plain(group))
+
     /** For the user, such as "Dutch". */
     fun nameOf(language: String): String = Locale.forLanguageTag(language).getDisplayLanguage(Locale.ENGLISH)
 
-    private const val SEPARATORS = "|┃]):-–"
+    private const val SEPARATORS = "$BARS]):-–"
     private const val MOST_LETTERS = 16
 }
 
-/** Which languages the titles of a list are in. The mark of the group counts, and that of the title if the group has none. */
+/** Which languages the titles of a list are in. The mark of the title counts, and that of the group if the title has none: a provider can put anything in a group. */
 class ListLanguages(categories: List<Category>) {
     private val groups by lazy { categories.associate { it.id to LanguageMarks.ofGroup(it.name) } }
 
-    fun of(entry: Entry): Set<String> = groups[entry.categoryId].orEmpty().ifEmpty { LanguageMarks.ofTitle(entry.name) }
+    private val subtitled by lazy { categories.filter { LanguageMarks.isSubtitled(it.name) }.mapTo(HashSet()) { it.id } }
+
+    fun of(entry: Entry): Set<String> {
+        val title = LanguageMarks.ofTitle(entry.name)
+        val group = groups[entry.categoryId].orEmpty()
+        return if (title.isEmpty()) group else if (entry.categoryId in subtitled) title + group else title
+    }
 
     /** Whether someone who wants [chosen] gets to see it. Without a choice that is everything. */
     fun shows(entry: Entry, chosen: Set<String>): Boolean = chosen.isEmpty() || of(entry).let { own -> own.isEmpty() || own.any(chosen::contains) }

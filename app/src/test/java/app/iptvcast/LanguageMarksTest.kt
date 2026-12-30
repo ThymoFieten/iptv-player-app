@@ -34,7 +34,8 @@ class LanguageMarksTest {
         "IN CINEMAS" to "", "MOVIES IN 4K" to "", "MY MOVIES" to "", "DE BESTE FILMS" to "", "NO ADS" to "", "NO. 1 HITS" to "", "BE IN SPORTS" to "",
         "IT'S SHOWTIME" to "", "AL-JAZEERA" to "",
         "ACTIE EN AVONTUUR" to "", "KINDEREN EN FAMILIE" to "", "FILMS EN 4K" to "", "TV EN VIVO" to "", "EN VIVO" to "", "SERIES DE DRAMA" to "",
-        "AL CINEMA" to "", "AU CINÉMA" to "", "EN CINE" to "", "EN HD" to "", "DE FILMS" to "", "DE SERIES" to "", "AUS KINO" to "", "TAM FILM" to "", "BE SPORTS" to "",
+        "AL CINEMA" to "", "IL MEGLIO DEL CINEMA" to "", "FILM - IL MEGLIO" to "",
+        "AU CINÉMA" to "", "EN CINE" to "", "EN HD" to "", "DE FILMS" to "", "DE SERIES" to "", "AUS KINO" to "", "TAM FILM" to "", "BE SPORTS" to "",
         "MOVIES BY YEAR" to "", "VOD - BY GENRE" to "", "BY GENRE" to "",
         "US OPEN" to "", "French Open" to "", "English Premier League" to "", "Netflix" to "", "To be | or not" to "",
     )
@@ -61,14 +62,42 @@ class LanguageMarksTest {
         val movies = categories.flatMap { group -> listOf("Film", "FR - Film", "NL - Film").mapIndexed { index, name -> Video(Kind.MOVIE, "${group.id}$index", name, group.id, null) } }
         val all = Catalog(categories, movies)
         assertTrue(all.only(emptySet()) === all)
-        // The mark of the group counts for all that is in it.
+        // The mark of a title wins, and the rest follows the group.
         val dutch = all.only(setOf("nl"))
-        assertEquals(listOf("1", "3", "4"), dutch.categories.map { it.id })
-        assertEquals(listOf("10", "11", "12", "30", "31", "32", "40", "42"), dutch.entries.map { (it as Video).id })
+        assertEquals(listOf("1", "2", "3", "4"), dutch.categories.map { it.id })
+        assertEquals(listOf("10", "12", "22", "30", "32", "40", "42"), dutch.entries.map { (it as Video).id })
         assertEquals(12, all.only(setOf("nl", "fr")).entries.size)
         assertEquals(listOf("40"), all.only(setOf("tr")).entries.map { (it as Video).id })
         // A title in a group that the provider did not send has no mark either.
         assertEquals(1, Catalog(emptyList(), listOf(movies[0])).only(setOf("tr")).entries.size)
+    }
+
+    @Test
+    fun hidesMarkedTitlesInAGroupOfAnotherLanguage() {
+        val categories = listOf(Category("1", "EN | New"), Category("2", "NL/EN/AR | New"), Category("3", "New"), Category("4", "NL SUBS"))
+        val names = listOf("AR┃ One", "DE┃ Two", "EN┃ Three", "NL┃ Four", "MULTI┃ Five", "Six")
+        val all = Catalog(categories, categories.flatMap { group -> names.mapIndexed { index, name -> Video(Kind.MOVIE, "${group.id}$index", name, group.id, null) } })
+        fun shown(vararg chosen: String) = all.only(chosen.toSet()).entries.groupBy({ it.categoryId }, { it.name.takeLast(5).trim().substringAfter(' ') })
+        val rest = listOf("Three", "Four", "Five", "Six")
+        assertEquals(mapOf("1" to rest, "2" to rest, "3" to rest, "4" to listOf("One", "Two") + rest), shown("nl", "en"))
+        // In a group with Dutch subtitles, the title says what is spoken.
+        assertEquals(6, shown("nl").getValue("4").size)
+    }
+
+    @Test
+    fun recognisesGroupsAboutSubtitles() {
+        val groups = listOf("NL SUBS", "NL ˢᵁᴮˢ", "NL | Ondertiteld", "FR VOSTFR", "TR | Altyazılı", "NL | Submarines", "Films")
+        assertEquals(groups.take(5), groups.filter(LanguageMarks::isSubtitled))
+    }
+
+    @Test
+    fun knowsEveryKindOfBar() {
+        for (bar in LanguageMarks.BARS) for (name in listOf("AR$bar Film", "AR $bar Film", "${bar}AR$bar Film", "AR\u00A0$bar\u00A0Film", "AR\u200E$bar Film")) {
+            assertEquals("U+%04X in $name".format(bar.code), setOf("ar"), LanguageMarks.ofTitle(name))
+            assertEquals("U+%04X in $name".format(bar.code), setOf("ar"), LanguageMarks.ofGroup(name))
+        }
+        assertEquals("Film", Recommender.titleKey("AR│ Film").replaceFirstChar(Char::uppercase))
+        assertEquals("N1", initials("NL│ NPO 1 HD"))
     }
 
     @Test

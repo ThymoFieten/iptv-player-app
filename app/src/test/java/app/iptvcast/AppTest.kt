@@ -53,6 +53,7 @@ class AppTest {
     @Volatile private var episodeCount = 2
     @Volatile private var movieChecks = 0
     @Volatile private var refuse = false
+    @Volatile private var moviesFail = false
     private val address get() = "http://127.0.0.1:${server.address.port}"
 
     @Before
@@ -111,7 +112,8 @@ class AppTest {
                 "get_vod_streams" in query -> """[{"stream_id":1,"name":"Dijk","category_id":"1","added":"1700000001","rating":"7"},
                     {"stream_id":2,"name":"Amour","category_id":"2","added":"1700000002","rating":"8"},
                     {"stream_id":3,"name":"Ocean","category_id":"3","added":"1700000003","rating":"7"},
-                    {"stream_id":4,"name":"FR - Ocean bleu","category_id":"3","added":"1700000004","rating":"8"}]"""
+                    {"stream_id":4,"name":"FR - Ocean bleu","category_id":"3","added":"1700000004","rating":"8"},
+                    {"stream_id":6,"name":"FR┃ Ocean vert","category_id":"1","added":"1700000005","rating":"8"}]"""
                 "get_series" in query -> """[{"series_id":5,"name":"Ocean Drive","category_id":"2","rating":"8"}]"""
                 "get_live_streams" in query -> """[{"stream_id":101,"name":"Ocean TV","category_id":"2"},{"stream_id":102,"name":"Polder TV","category_id":"1"},
                     {"stream_id":103,"name":"Mer TV","category_id":"2"}]"""
@@ -143,6 +145,10 @@ class AppTest {
         server.createContext("/growing/player_api.php") { exchange ->
             val query = exchange.requestURI.rawQuery
             if ("get_vod_streams" in query) movieChecks++
+            if (moviesFail && "get_vod_streams" in query) {
+                exchange.sendResponseHeaders(500, -1)
+                return@createContext exchange.close()
+            }
             val body = when {
                 refuse -> """{"user_info":{"auth":0}}"""
                 "_categories" in query -> """[{"category_id":"1","category_name":"All"}]"""
@@ -833,13 +839,13 @@ class AppTest {
         waitIdling { model.guide(mer).isNotEmpty() }
         compose.runOnIdle { model.search("ocean") }
         waitIdling { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200)); model.found?.programmes?.size == 1 }
-        assertEquals(listOf("Ocean", "FR - Ocean bleu"), model.found!!.movies.map { it.name })
-        waitIdling { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1)); model.entries(Section.MOVIES, Group.Recommended).size == 4 }
+        assertEquals(listOf("Ocean", "FR - Ocean bleu", "FR┃ Ocean vert"), model.found!!.movies.map { it.name })
+        waitIdling { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1)); model.entries(Section.MOVIES, Group.Recommended).size == 5 }
 
         // Off until someone picks a language in the menu.
         compose.onNodeWithContentDescription("Menu").performClick()
         compose.tap("Languages")
-        compose.waitFor("5 titles and channels")
+        compose.waitFor("6 titles and channels")
         compose.onNodeWithText("Show all").assertDoesNotExist()
         compose.tap("Dutch")
         waitIdling { model.names(Section.SERIES).isEmpty() }
@@ -859,7 +865,7 @@ class AppTest {
         assertEquals(listOf("Ocean TV"), model.favourites(Section.LIVE).map { it.name })
         compose.runOnIdle { model.positions[amour.key] = 60_000 }
         assertEquals(listOf("Amour"), model.continueWatching.map { it.video.name })
-        assertTrue(model.report(), "Languages: nl, hidden: live tv 2, movies 2, series 1" in model.report())
+        assertTrue(model.report(), "Languages: nl, hidden: live tv 2, movies 3, series 1" in model.report())
 
         // The choice is there after a restart, for the kept lists and for new ones.
         val lists = java.io.File(model.getApplication<Application>().noBackupFilesDir, "lists")
@@ -878,8 +884,22 @@ class AppTest {
 
         // One tap brings everything back.
         compose.tap("Show all")
-        waitIdling { model.names(Section.MOVIES).size == 4 && model.names(Section.SERIES).size == 1 && model.names(Section.LIVE).size == 3 }
+        waitIdling { model.names(Section.MOVIES).size == 5 && model.names(Section.SERIES).size == 1 && model.names(Section.LIVE).size == 3 }
         assertEquals(emptySet<String>(), AppModel(model.getApplication()).chosenLanguages)
+    }
+
+    @Test
+    fun saysThatThereAreNoLanguagesOnlyWhenAllListsAreThere() {
+        moviesFail = true
+        logIn("/growing")
+        val model = (compose.activity.application as App).model
+        waitIdling { model.screen == Screen.Home && !model.busy }
+        assertEquals(setOf(Section.LIVE, Section.SERIES), model.catalogs.keys.toSet())
+        compose.runOnIdle { model.open(Screen.Languages) }
+        compose.waitFor("Not all lists are there yet.")
+        moviesFail = false
+        compose.runOnIdle { model.load(Section.MOVIES) }
+        compose.waitFor("Your provider does not mark languages, so there is nothing to choose.")
     }
 
     @Test

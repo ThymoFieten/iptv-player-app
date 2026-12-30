@@ -40,7 +40,10 @@ fun LanguagesScreen(model: AppModel) = Column(Modifier.fillMaxSize().statusBarsP
     val found = counts ?: return@Column Note("Looking for languages…")
     // A chosen one stays in the list, also when the provider has nothing in it any more.
     val languages = (found.keys + chosen).sortedBy(LanguageMarks::nameOf)
-    if (languages.isEmpty()) Note("Your provider does not mark languages, so there is nothing to choose.")
+    if (languages.isEmpty()) {
+        val complete = Section.entries.all { it in model.catalogs }
+        Note(if (complete) "Your provider does not mark languages, so there is nothing to choose." else "Not all lists are there yet.")
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
         items(languages) { language ->
             val on = language in chosen
