@@ -871,6 +871,11 @@ class AppTest {
         waitIdling { !again.busy }
         assertEquals(listOf("Dijk", "Ocean"), again.names(Section.MOVIES))
 
+        // It still knows a hidden channel that the TV was playing before the restart.
+        compose.runOnIdle { again.tvChanged(NowOnTv(mer.name, false, 0, 0, mer.key), false) }
+        assertEquals("Mer TV", again.tvVideo?.name)
+        compose.runOnIdle { again.stopTv() }
+
         // One tap brings everything back.
         compose.tap("Show all")
         waitIdling { model.names(Section.MOVIES).size == 4 && model.names(Section.SERIES).size == 1 && model.names(Section.LIVE).size == 3 }

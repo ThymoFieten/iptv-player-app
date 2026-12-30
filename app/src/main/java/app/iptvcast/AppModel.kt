@@ -695,7 +695,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (tvVideo?.let(now::shows) != true) {
             if (tvStarting != null) return // Still the previous video.
             // After a restart of this app the TV can be playing something that this app knows. Otherwise something else took over.
-            tvVideo = history.firstOrNull { now.shows(it.video) }?.video ?: now.key?.let { catalogs[Section.LIVE]?.byKey?.get(it) as? Video }
+            tvVideo = history.firstOrNull { now.shows(it.video) }?.video ?: now.key?.let { lists[Section.LIVE]?.byKey?.get(it) as? Video }
             tvSiblings = emptyList()
             tvOffer = null
             shareStream()
