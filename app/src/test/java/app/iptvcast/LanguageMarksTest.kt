@@ -85,6 +85,12 @@ class LanguageMarksTest {
     }
 
     @Test
+    fun recognisesGroupsAboutSubtitles() {
+        val groups = listOf("NL SUBS", "NL ˢᵁᴮˢ", "NL | Ondertiteld", "FR VOSTFR", "TR | Altyazılı", "NL | Submarines", "Films")
+        assertEquals(groups.take(5), groups.filter(LanguageMarks::isSubtitled))
+    }
+
+    @Test
     fun knowsEveryKindOfBar() {
         for (bar in LanguageMarks.BARS) for (name in listOf("AR$bar Film", "AR $bar Film", "${bar}AR$bar Film", "AR\u00A0$bar\u00A0Film", "AR\u200E$bar Film")) {
             assertEquals("U+%04X in $name".format(bar.code), setOf("ar"), LanguageMarks.ofTitle(name))

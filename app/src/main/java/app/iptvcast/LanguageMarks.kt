@@ -105,14 +105,14 @@ object LanguageMarks {
     /** A bar that looks like |. Providers use all kinds, and one of them even counts as a letter. */
     const val BARS = "|┃│¦ǀ∣❘❙❚｜︱⎮⏐▏▎▍▌▐▕█‖║╎╏┆┇┊┋"
     private val title = Regex("""^(?:[^\p{L}\d]|ǀ)*([A-Z\d]{2,4})(?:[-/ ]([A-Z\d]{2,4}))?[\s\p{Z}\p{Cf}]*([$BARS\])]|:|[-–]\s)""")
-    private val subtitles = Regex("""(?i)\b(subs?|subbed|subtitle[sd]?|ondertiteld?|ondertiteling)\b""")
+    private val subtitles = Regex("""(?i)\b(subs?|subbed|subtitle[sd]?|ondertiteld?|ondertiteling|vost(fr)?|untertitel|subtitulad[oa]s?|legendad[oa]s?|sottotitol\w*|altyaz[iı]l?[iı]?|napisy)\b""")
 
     /** The languages that the name of a group says. Empty if it says none. */
     fun ofGroup(name: String): Set<String> {
         val found = LinkedHashSet<String>()
-        // Letters such as ᴴᴰ become normal ones, and a flag becomes the code of its country.
+        // A flag becomes the code of its country.
         val flags = flag.replace(name) { " | ${country(it.groupValues[1], it.groupValues[2])} | " }
-        val plain = Normalizer.normalize(flags, Normalizer.Form.NFKD).replace(accents, "").replace(yugoslavia, "EXYU")
+        val plain = plain(flags).replace(yugoslavia, "EXYU")
         val parts = plain.split(separator).filter { it.isNotBlank() }
         var first = true
         for (part in parts) {
@@ -124,6 +124,9 @@ object LanguageMarks {
         }
         return found
     }
+
+    /** Letters such as ᴴᴰ become normal ones, and accents go. */
+    private fun plain(name: String) = Normalizer.normalize(name, Normalizer.Form.NFKD).replace(accents, "")
 
     /** Every half of a flag is a letter of its own. */
     private fun country(vararg halves: String): String = halves.joinToString("") { "${'A' + (it.codePointAt(0) - 0x1F1E6)}" }.let { flagCodes[it] ?: it }
@@ -167,7 +170,7 @@ object LanguageMarks {
     }
 
     /** Whether a group is about subtitles, as in "NL SUBS". Its titles are often marked with what is spoken. */
-    fun isSubtitled(group: String) = subtitles.containsMatchIn(group)
+    fun isSubtitled(group: String) = subtitles.containsMatchIn(plain(group))
 
     /** For the user, such as "Dutch". */
     fun nameOf(language: String): String = Locale.forLanguageTag(language).getDisplayLanguage(Locale.ENGLISH)

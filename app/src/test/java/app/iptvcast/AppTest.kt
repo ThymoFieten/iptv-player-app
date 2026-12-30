@@ -53,6 +53,7 @@ class AppTest {
     @Volatile private var episodeCount = 2
     @Volatile private var movieChecks = 0
     @Volatile private var refuse = false
+    @Volatile private var moviesFail = false
     private val address get() = "http://127.0.0.1:${server.address.port}"
 
     @Before
@@ -144,6 +145,10 @@ class AppTest {
         server.createContext("/growing/player_api.php") { exchange ->
             val query = exchange.requestURI.rawQuery
             if ("get_vod_streams" in query) movieChecks++
+            if (moviesFail && "get_vod_streams" in query) {
+                exchange.sendResponseHeaders(500, -1)
+                return@createContext exchange.close()
+            }
             val body = when {
                 refuse -> """{"user_info":{"auth":0}}"""
                 "_categories" in query -> """[{"category_id":"1","category_name":"All"}]"""
@@ -881,6 +886,20 @@ class AppTest {
         compose.tap("Show all")
         waitIdling { model.names(Section.MOVIES).size == 5 && model.names(Section.SERIES).size == 1 && model.names(Section.LIVE).size == 3 }
         assertEquals(emptySet<String>(), AppModel(model.getApplication()).chosenLanguages)
+    }
+
+    @Test
+    fun saysThatThereAreNoLanguagesOnlyWhenAllListsAreThere() {
+        moviesFail = true
+        logIn("/growing")
+        val model = (compose.activity.application as App).model
+        waitIdling { model.screen == Screen.Home && !model.busy }
+        assertEquals(setOf(Section.LIVE, Section.SERIES), model.catalogs.keys.toSet())
+        compose.runOnIdle { model.open(Screen.Languages) }
+        compose.waitFor("Not all lists are there yet.")
+        moviesFail = false
+        compose.runOnIdle { model.load(Section.MOVIES) }
+        compose.waitFor("Your provider does not mark languages, so there is nothing to choose.")
     }
 
     @Test
